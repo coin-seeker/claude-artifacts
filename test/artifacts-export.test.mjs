@@ -113,6 +113,14 @@ test('the folder drops exports this pull did not write, and a later full pull co
   assert.equal(f.snapshot(await f.pull(deps)), null);
 });
 
+for (const type of ['design', '3d']) test(`a ${type} project file inside exports/ survives the pull and its revision`, async (t) => {
+  const f = fixture(t, type);
+  f.manifest.files = [{ path: 'project/exports/report.pdf', sha256: 'hash' }];
+  const result = await f.pull();
+  assert.deepEqual(result.files, [{ path: 'exports/report.pdf', bytes: 2 }]);
+  assert.equal(f.read(f.snapshot(result), 'exports/report.pdf'), '{}');
+});
+
 test('a sheet without its XLSX falls back to the CSV and the update time', async (t) => {
   const f = fixture(t, 'sheet');
   const pull = () => f.pull({ exports: ['csv'] });

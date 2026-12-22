@@ -24,8 +24,8 @@ async function liveSignature(root, exports, { artifactType, updatedAt }) {
 }
 
 // A failed format or a renamed part must not leave the previous version's file looking current.
-async function dropStaleExports(root, exportedFiles) {
-  const kept = new Set(exportedFiles.map((file) => path.join(root, file.path).normalize('NFC')));
+async function dropStaleExports(root, written) {
+  const kept = new Set(written.map((file) => path.join(root, file.path).normalize('NFC')));
   const dir = path.join(root, 'exports');
   const names = await readdir(dir).catch((error) => { if (error.code === 'ENOENT') return []; throw error; });
   for (const name of names) {
@@ -73,7 +73,8 @@ export async function pullArtifact(scoped, design, outDir = DEFAULT_OUT, options
   const project = { projectId: design.projectId, name: design.name, type: 'PROJECT_TYPE_PROJECT', ...session };
   const { exportedFiles, exportErrors } = await (options.exportArtifact ?? exportArtifact)(options.session,
     { projectId: design.projectId, root, formats }, options);
-  await dropStaleExports(root, exportedFiles);
+  // Only in the id-suffixed folders this server owns, and never a file this pull wrote.
+  if (formats.length && artifactType !== 'design') await dropStaleExports(root, [...files, ...exportedFiles]);
   const common = { project, backend: 'artifacts', ...session, ...(errors.length ? { errors } : {}),
     artifactType, typeSlug: design.typeSlug ?? null, exportedFiles, ...(exportErrors.length ? { exportErrors } : {}) };
   if (options.zip === true) {
