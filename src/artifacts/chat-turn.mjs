@@ -1,4 +1,7 @@
 import { designApiRequest } from './api.mjs';
+import { readIndex, updateEntry } from './index-store.mjs';
+import { resolveSessionId, listArtifacts } from './listing.mjs';
+import { listArtifactTypes, typeInfo } from './types.mjs';
 import { EMPTY_SIGNATURE, FINISHED_BUCKETS, projectRequiredActions, sessionStallMs as activeStallMs } from './turn.mjs';
 
 export async function findWorkspaceSessionId(scoped, chatId, deps = {}) {
@@ -6,6 +9,12 @@ export async function findWorkspaceSessionId(scoped, chatId, deps = {}) {
 }
 
 export async function findChatWorkspace(scoped, chatId, deps = {}) {
+  const chat = await findChatConversation(scoped, (item) => item.uuid === chatId, deps);
+  return typeof chat?.workspace_session_id === 'string'
+    ? { id: chat.workspace_session_id, running: chat.live_status === 'running' } : null;
+}
+
+export async function findChatConversation(scoped, predicate, deps = {}) {
   const request = deps.designApiRequest ?? designApiRequest;
   for (let offset = 0; offset < 200; offset += 50) {
     const path = `/api/organizations/${encodeURIComponent(scoped.org)}/chat_conversations_v2?limit=50&offset=${offset}&archived=false&consistency=strong`;
@@ -13,12 +22,49 @@ export async function findChatWorkspace(scoped, chatId, deps = {}) {
     const page = await request(scoped, 'GET', path);
     const items = Array.isArray(page?.data) ? page.data : page;
     if (!Array.isArray(items)) throw new TypeError('Invalid chat conversations page');
-    const chat = items.find((item) => item.uuid === chatId);
-    if (chat) return typeof chat.workspace_session_id === 'string'
-      ? { id: chat.workspace_session_id, running: chat.live_status === 'running' } : null;
+    const chat = items.find(predicate);
+    if (chat) return chat;
     if (items.length < 50) break;
   }
   return null;
+}
+
+export function findChatByArtifact(scoped, projectId, deps = {}) {
+  return findChatConversation(scoped, (item) => item?.settings?.started_with_artifact?.artifact_uuid === projectId, deps);
+}
+
+function chatSurface(entry) {
+  return { surface: 'chat', chatId: entry.chatId, workspaceSessionId: entry.workspaceSessionId ?? null,
+    sessionId: null, artifactType: entry.artifactType ?? null, typeSlug: entry.typeSlug ?? null, entry };
+}
+
+export async function resolveArtifactSurface(scoped, projectId, overrides = {}) {
+  const deps = { readIndex, updateEntry, resolveSessionId, findChatByArtifact, listArtifactTypes, listArtifacts, ...overrides };
+  const entry = deps.readIndex().byArtifact[projectId];
+  if (entry?.surface === 'chat' && entry.chatId) return chatSurface(entry);
+  // Older Cowork accounts can lack chat discovery. Keep session lookup usable there.
+  const chat = await deps.findChatByArtifact(scoped, projectId, deps).catch(() => null);
+  if (!chat) {
+    const sessionId = await deps.resolveSessionId(scoped, projectId, deps);
+    if (!sessionId) throw new Error(`no Cowork session found for artifact ${projectId}`);
+    return { surface: 'cowork', sessionId, chatId: null, workspaceSessionId: null,
+      artifactType: entry?.artifactType ?? null, typeSlug: entry?.typeSlug ?? null, entry };
+  }
+  if (typeof chat.uuid !== 'string' || !chat.uuid) throw new TypeError('Invalid artifact conversation id');
+  const slug = chat.settings?.started_with_artifact?.type_id;
+  const typeSlug = typeof slug === 'string' ? slug : entry?.typeSlug;
+  const types = typeSlug ? await deps.listArtifactTypes(scoped, deps) : [];
+  const info = types.find((item) => item.slug === typeSlug) ?? typeInfo(typeSlug);
+  let workspaceSessionId = typeof chat.workspace_session_id === 'string' ? chat.workspace_session_id : entry?.workspaceSessionId;
+  if (!workspaceSessionId) {
+    const row = deps.frameItem ?? await deps.listArtifacts(scoped, { type: 'all' }, deps)
+      .then((rows) => rows.find((item) => item.projectId === projectId)).catch(() => null);
+    workspaceSessionId = row?.workspaceSessionId ?? row?.last_edit?.chat?.[0];
+  }
+  const patch = { surface: 'chat', chatId: chat.uuid, ...(workspaceSessionId ? { workspaceSessionId } : {}),
+    ...(typeSlug ? { typeSlug, artifactType: info.key } : {}), ...(info.title ? { typeTitle: info.title } : {}) };
+  deps.updateEntry(projectId, patch);
+  return chatSurface({ ...entry, ...patch });
 }
 
 export async function readChatMessages(scoped, chatId, overrides = {}) {
@@ -67,7 +113,7 @@ export function chatIdle(messages, session) {
 // longer silence than Cowork; override with CLAUDE_DESIGN_CHAT_STALL_MS.
 const CHAT_STALL_MS = () => Number(process.env.CLAUDE_DESIGN_CHAT_STALL_MS || 1_800_000);
 
-export function classifyChatTurn({ messages, signature, submitSignature, session, now = Date.now(), stallMs = CHAT_STALL_MS(), sessionStallMs = Number(process.env.CLAUDE_DESIGN_STALL_MS || 600_000) }) {
+export function classifyChatTurn({ messages, signature, submitSignature, session, liveContent = false, now = Date.now(), stallMs = CHAT_STALL_MS(), sessionStallMs = Number(process.env.CLAUDE_DESIGN_STALL_MS || 600_000) }) {
   const ordered = chatConversation(messages);
   const base = { lastMessageRole: chatLastMessageRole(messages) };
   if (session && !chatIdle(messages, session)) {
@@ -89,7 +135,7 @@ export function classifyChatTurn({ messages, signature, submitSignature, session
     case 'end_turn':
     case 'stop_sequence': {
       const changed = signature !== EMPTY_SIGNATURE && (submitSignature == null || signature !== submitSignature);
-      return { ...base, status: changed ? 'done' : 'no_output' };
+      return { ...base, status: liveContent || changed ? 'done' : 'no_output' };
     }
     case 'max_tokens':
     case 'refusal': return { ...base, status: 'interrupted', problem: `result_${assistant.stop_reason}` };

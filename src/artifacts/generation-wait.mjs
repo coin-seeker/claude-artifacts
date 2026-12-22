@@ -88,7 +88,7 @@ export function monitorUntilSettled(projectId, overrides = {}) {
 }
 
 export async function waitForArtifactTurn(scoped, turn, overrides = {}) {
-  const deps = { ...WAIT_DEPS, ...overrides };
+  const deps = { ...WAIT_DEPS, ...overrides, liveContent: turn.liveContent };
   const started = deps.now();
   const deadline = started + turn.timeoutMs;
   let result;

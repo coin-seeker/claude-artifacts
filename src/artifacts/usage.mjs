@@ -7,7 +7,6 @@ import { expandHome } from '../helpers.mjs';
 import { ensureSession, withRpcPage } from '../session.mjs';
 import { createPool } from '../variants.mjs';
 import { ccrRequest, frameRequest } from './api.mjs';
-import { resolveTypeSlugs } from './types.mjs';
 import { readIndex } from './index-store.mjs';
 import { readSessionQuota } from './quota.mjs';
 import { readAccountState, writeAccountState } from '../account-state.mjs';
@@ -26,7 +25,7 @@ const memory = new Map();
 const inflight = new Map();
 
 const USAGE_DEPS = {
-  ensureSession, withRpcPage, ccrRequest, frameRequest, resolveTypeSlugs, listAccounts, accountConfig, withAccount, readChromeMode,
+  ensureSession, withRpcPage, ccrRequest, frameRequest, listAccounts, accountConfig, withAccount, readChromeMode,
   now: Date.now, fetchImpl: fetch, readCache, writeCache, readIndex, readSessionQuota, readAccountState, writeAccountState, readSelectionConfig,
 };
 
@@ -95,13 +94,19 @@ async function readEventsSince(scoped, sessionId, since, deps) {
 }
 
 async function touchedToday(scoped, since, deps) {
-  const slugs = await deps.resolveTypeSlugs(scoped);
   const items = [];
-  for (const type of [slugs.design, slugs.designSystem]) {
-    const response = await deps.frameRequest(scoped, 'GET', `/api/frame/artifacts?rel=mine&type=${encodeURIComponent(type)}&limit=100`);
+  const seen = new Set();
+  let token;
+  do {
+    const cursor = token ? `&page_token=${encodeURIComponent(token)}` : '';
+    const response = await deps.frameRequest(scoped, 'GET', `/api/frame/artifacts?rel=mine&limit=100${cursor}`);
     if (!Array.isArray(response?.artifacts)) throw new TypeError('Invalid artifacts listing');
-    for (const item of response.artifacts) if (Date.parse(item?.updated_at) >= since) items.push(item);
-  }
+    const recent = response.artifacts.filter((item) => Date.parse(item?.updated_at) >= since);
+    items.push(...recent);
+    token = recent.length ? response.next_page_token : null;
+    if (token && seen.has(token)) throw new Error('Artifacts listing cursor repeated');
+    seen.add(token);
+  } while (token);
   return items;
 }
 

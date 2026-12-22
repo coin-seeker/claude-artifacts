@@ -10,7 +10,7 @@ const isRecord = (value) => value !== null && typeof value === 'object' && !Arra
 
 function validEntry(value) {
   if (!isRecord(value)) return false;
-  for (const field of ['name', 'sessionId', 'workspaceSessionId', 'chatId', 'surface', 'lastSubmitSignature', 'submittedAt', 'pendingCreateAt', 'account']) {
+  for (const field of ['name', 'artifactType', 'typeSlug', 'typeTitle', 'sessionId', 'workspaceSessionId', 'chatId', 'surface', 'lastSubmitSignature', 'submittedAt', 'pendingCreateAt', 'account']) {
     if (value[field] !== undefined && value[field] !== null && typeof value[field] !== 'string') return false;
   }
   return value.promptCountAtSubmit === undefined || (Number.isInteger(value.promptCountAtSubmit) && value.promptCountAtSubmit >= 0);
@@ -56,8 +56,9 @@ export function removeEntry(id) {
   writeIndex({ v: 1, byArtifact });
 }
 
-export function findByName(name) {
+export function findByName(name, typeSlug) {
   const matches = Object.entries(readIndex().byArtifact)
+    .filter(([, entry]) => !typeSlug || entry.typeSlug === typeSlug)
     .filter(([, entry]) => (entry.account ?? 'main') === currentAccount() && typeof entry.name === 'string' && entry.name.normalize('NFC') === name.normalize('NFC'))
     .sort(([, a], [, b]) => (Date.parse(b.submittedAt) || 0) - (Date.parse(a.submittedAt) || 0));
   const match = matches[0];

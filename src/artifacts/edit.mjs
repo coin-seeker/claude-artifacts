@@ -1,10 +1,14 @@
 import { artifactsGet } from './read-tools.mjs';
 import { artifactsIterate } from './generate.mjs';
+import { ensureSession, withRpcPage } from '../session.mjs';
+import { resolveArtifactSurface } from './chat-turn.mjs';
+import { getManifest, projectFiles } from './manifest.mjs';
+import { isLiveContent } from './types.mjs';
 
 const occurrences = (text, literal) => literal ? text.split(literal).length - 1 : text.length + 1;
 
 export async function artifactsEdit(args = {}, overrides = {}) {
-  const deps = { artifactsGet, artifactsIterate, ...overrides };
+  const deps = { ensureSession, withRpcPage, resolveArtifactSurface, getManifest, artifactsGet, artifactsIterate, ...overrides };
   if (!Array.isArray(args.edits) || !args.edits.length) throw new Error('edits must be a non-empty array');
   const edits = args.edits.map((edit, index) => {
     if (typeof edit?.oldString !== 'string' || !edit.oldString || typeof edit.newString !== 'string') {
@@ -12,7 +16,16 @@ export async function artifactsEdit(args = {}, overrides = {}) {
     }
     return { oldString: edit.oldString, newString: edit.newString };
   });
-  const before = await deps.artifactsGet({ projectId: args.projectId, path: args.path }, deps);
+  if (!String(args.projectId ?? '').trim()) throw new Error('projectId is required');
+  const session = await deps.ensureSession({ visible: false });
+  const manifest = await deps.withRpcPage(session, async (page) => {
+    const scoped = { ...session, page };
+    const target = await deps.resolveArtifactSurface(scoped, args.projectId, deps);
+    const data = isLiveContent(target.artifactType) ? null : await deps.getManifest(scoped, args.projectId, deps);
+    if (!data || !projectFiles(data.files).length) throw new Error('No editable project files; use artifact_iterate for live content');
+    return data;
+  });
+  const before = await deps.artifactsGet({ projectId: args.projectId, path: args.path }, { ...deps, getManifest: async () => manifest });
   if (typeof before.text !== 'string') throw new Error('design_edit requires a text file');
   const blocks = edits.map(({ oldString, newString }, index) => {
     const count = occurrences(before.text, oldString);

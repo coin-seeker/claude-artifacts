@@ -45,7 +45,7 @@ function deps(patch = {}) {
     resolveTypeSlugs: async () => ({ design: 'd', designSystem: 'ds' }),
     frameRequest: async (_s, _m, url) => {
       requests.push(url);
-      return { artifacts: url.includes('type=d&') ? [
+      return { artifacts: url === '/api/frame/artifacts?rel=mine&limit=100' ? [
         { id: 'a1', title: 'today', updated_at: '2026-10-20T01:00:00Z', last_edit: { cowork: ['cse_1'] } },
         { id: 'a2', title: 'yesterday', updated_at: '2026-10-19T10:00:00Z', last_edit: { cowork: ['cse_2'] } },
         { id: 'a3', title: 'chat only', updated_at: '2026-10-20T02:00:00Z' },
@@ -140,20 +140,20 @@ test('Given two running accounts, when polling, then both enter the listing barr
   assert.deepEqual(out.accounts.map(({ account, stale }) => [account, stale]), [['main', false], ['sub', false]]);
 });
 
-test('Given simultaneous polls, when recounting, then each account opens one session and lists each type once', async () => {
+test('Given simultaneous polls, when recounting, then each account opens one session and lists all types once', async () => {
   resetUsageMemory();
   const sessions = [];
   const listings = [];
   const d = deps({ withAccount, fetchImpl: async () => ({ ok: true }),
     ensureSession: async () => { sessions.push(currentAccount()); return {}; },
     frameRequest: async (_s, _m, url) => {
-      listings.push(`${currentAccount()}:${new URL(url, 'https://example.org').searchParams.get('type')}`);
+      listings.push(`${currentAccount()}:${url}`);
       return { artifacts: [] };
     },
   });
   const [first, second] = await Promise.all([artifactsUsage({}, d), artifactsUsage({}, d)]);
   assert.deepEqual(sessions.sort(), ['main', 'sub']);
-  assert.deepEqual(listings.sort(), ['main:d', 'main:ds', 'sub:d', 'sub:ds']);
+  assert.deepEqual(listings.sort(), ['main:/api/frame/artifacts?rel=mine&limit=100', 'sub:/api/frame/artifacts?rel=mine&limit=100']);
   assert.deepEqual(first, second);
 });
 

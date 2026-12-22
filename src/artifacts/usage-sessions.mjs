@@ -22,5 +22,6 @@ export function collectItems(listing, indexEntries, account, windowStart) {
 
 export function sessionsFor(item, indexEntry) {
   return [...new Set([...(Array.isArray(item.last_edit?.cowork) ? item.last_edit.cowork : []),
+    ...(Array.isArray(item.last_edit?.chat) ? item.last_edit.chat : []),
     indexEntry?.workspaceSessionId, indexEntry?.sessionId].filter((id) => typeof id === 'string' && id))];
 }

@@ -4,7 +4,8 @@ import { withRpcPage } from '../operation-pages.mjs';
 import { ccrRequest, ArtifactsHttpError } from './api.mjs';
 import { readIndex, updateEntry } from './index-store.mjs';
 import { classifyArtifactTurn, readAllEvents, readTurnEvents, EMPTY_SIGNATURE, FINISHED_BUCKETS, isActivelyWorking } from './turn.mjs';
-import { readChatMessages, classifyChatTurn, findChatWorkspace } from './chat-turn.mjs';
+import { readChatMessages, classifyChatTurn, findChatWorkspace, resolveArtifactSurface } from './chat-turn.mjs';
+import { isLiveContent } from './types.mjs';
 import { approvePendingTools } from './auto-approve.mjs';
 import { logEvent } from '../log.mjs';
 
@@ -24,8 +25,8 @@ const CHECK_DEPS = {
   readChatMessages,
   approvePendingTools,
   logEvent,
-  resolveSessionId: async (scoped, id) => (await import('./listing.mjs')).resolveSessionId(scoped, id),
-  readManifest: async (scoped, id) => (await import('./manifest.mjs')).getManifest(scoped, id),
+  resolveArtifactSurface,
+  readManifest: async (scoped, id, deps) => (await import('./manifest.mjs')).getManifest(scoped, id, deps),
   signature: async (files) => (await import('./manifest.mjs')).artifactSignature(files),
   now: Date.now,
 };
@@ -109,10 +110,12 @@ async function checkOnce(args, deps) {
   const session = await deps.ensureSession({ visible: false });
   return deps.withRpcPage(session, async (page) => {
     const scoped = { ...session, page };
-    const indexed = deps.readIndex().byArtifact[projectId];
-    if (indexed?.surface === 'chat' && indexed.chatId) {
+    const surface = await deps.resolveArtifactSurface(scoped, projectId, deps);
+    const liveContent = deps.liveContent ?? isLiveContent(surface.artifactType);
+    const indexed = surface.entry;
+    if (surface.surface === 'chat') {
       const [messages, manifest] = await Promise.all([
-        deps.readChatMessages(scoped, indexed.chatId, deps), deps.readManifest(scoped, projectId),
+        deps.readChatMessages(scoped, indexed.chatId, deps), deps.readManifest(scoped, projectId, deps),
       ]);
       const signature = await deps.signature(manifest.files);
       let state;
@@ -128,7 +131,7 @@ async function checkOnce(args, deps) {
       } catch (error) {
         deps.logEvent('artifacts.chat_session_unavailable', { projectId, error: error.name });
       }
-      const turn = classifyChatTurn({ messages, signature, session: state, submitSignature: indexed.lastSubmitSignature, now: deps.now(), sessionStallMs: deps.stallMs, ...(deps.chatStallMs === undefined ? {} : { stallMs: deps.chatStallMs }) });
+      const turn = classifyChatTurn({ messages, signature, liveContent, session: state, submitSignature: indexed.lastSubmitSignature, now: deps.now(), sessionStallMs: deps.stallMs, ...(deps.chatStallMs === undefined ? {} : { stallMs: deps.chatStallMs }) });
       // Long tool calls can leave last_event_at frozen while the conversation is still live.
       if (turn.status === 'stalled' && isActivelyWorking(state)) {
         try {
@@ -140,20 +143,19 @@ async function checkOnce(args, deps) {
       }
       return checkResult({ state, entry: indexed, manifest, signature, now: deps.now() }, { projectId, ...turn });
     }
-    const sessionId = await deps.resolveSessionId(scoped, projectId);
-    if (!sessionId) throw new Error(`no Cowork session found for artifact ${projectId}`);
+    const { sessionId } = surface;
     const [rawState, manifest] = await Promise.all([
       deps.ccrRequest(scoped, `/v1/code/sessions/${encodeURIComponent(sessionId)}`),
-      deps.readManifest(scoped, projectId),
+      deps.readManifest(scoped, projectId, deps),
     ]);
     const state = await autoApprove(scoped, projectId, sessionId, rawState, deps);
     const idle = state.worker_status === 'idle' && FINISHED_BUCKETS.has(state.status_bucket);
     const events = (state.requires_action_details_list?.length || !idle)
       ? [] : await deps.readTurnEvents(scoped, sessionId, { ccrRequest: deps.ccrRequest });
     const signature = await deps.signature(manifest.files);
-    const entry = deps.readIndex().byArtifact[projectId];
+    const entry = indexed;
     const turn = classifyArtifactTurn({
-      session: state, events, signature, submitSignature: entry?.lastSubmitSignature,
+      session: state, events, signature, liveContent, submitSignature: entry?.lastSubmitSignature,
       now: deps.now(), stallMs: deps.stallMs,
     });
     return checkResult({ state, entry, manifest, signature, now: deps.now() }, { projectId, sessionId, ...turn });

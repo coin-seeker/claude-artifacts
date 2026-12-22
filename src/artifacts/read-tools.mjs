@@ -4,18 +4,18 @@ import { closeChromeByCdp, readChromeMode, signedInCookie } from '../chrome-laun
 import { readCookieMetadata } from './account-cookies.mjs';
 import { isTextProjectFile } from '../project-file.mjs';
 import { frameRequest, ccrRequest, frameFileUrl } from './api.mjs';
-import { resolveTypeSlugs } from './types.mjs';
+import { resolveTypeSlugs, listArtifactTypes } from './types.mjs';
 import { removeEntry, readIndex } from './index-store.mjs';
 import { getManifest, resolveFilePath, fetchFileBytes } from './manifest.mjs';
-import { listDesigns, withDesignDetails, resolveSessionId, toIso } from './listing.mjs';
+import { listArtifacts, withDesignDetails, resolveSessionId, toIso } from './listing.mjs';
 import { accountConfig, currentAccount } from '../accounts.mjs';
-import { readChatMessages, chatConversation, chatLastMessageRole } from './chat-turn.mjs';
+import { readChatMessages, chatConversation, chatLastMessageRole, resolveArtifactSurface } from './chat-turn.mjs';
 import { maskEmail, writeAccountState } from '../account-state.mjs';
 
 const READ_DEPS = {
   accountConfig, chromeVersion, closeChromeByCdp, readChromeMode, signedInCookie, readCookieMetadata,
   ensureSession, withRpcPage, frameRequest, ccrRequest, resolveTypeSlugs, readIndex, removeEntry,
-  getManifest, fetchFileBytes, listDesigns, withDesignDetails, resolveSessionId, readAllEvents, readChatMessages, delay, now: Date.now, writeAccountState,
+  getManifest, fetchFileBytes, listArtifactTypes, resolveArtifactSurface, withDesignDetails, resolveSessionId, readAllEvents, readChatMessages, delay, now: Date.now, writeAccountState,
 };
 
 function requireString(value, name) {
@@ -53,10 +53,15 @@ export async function readAllEvents(scoped, sessionId, overrides = {}) {
   });
 }
 
+export async function artifactsTypes(_args = {}, overrides = {}) {
+  const deps = { ...READ_DEPS, ...overrides };
+  return onRpc(deps, (scoped) => deps.listArtifactTypes(scoped, deps));
+}
+
 export async function artifactsList(args = {}, overrides = {}) {
   const deps = { ...READ_DEPS, ...overrides };
   return onRpc(deps, async (scoped) => {
-    const items = await deps.listDesigns(scoped, { limit: args.limit, includeDesignSystems: args.includeDesignSystems === true }, deps);
+    const items = await (deps.listArtifacts ?? deps.listDesigns ?? listArtifacts)(scoped, { type: args.type ?? 'all', limit: args.limit, includeDesignSystems: args.includeDesignSystems === true }, deps);
     const detailed = args.details === true ? await deps.withDesignDetails(scoped, items, args.detailsFor, deps) : items;
     return detailed.map((item) => ({ ...item, account: currentAccount() }));
   });
@@ -82,8 +87,8 @@ export async function artifactsStatus(args = {}, overrides = {}) {
   const deps = { ...READ_DEPS, ...overrides };
   const projectId = requireString(args.projectId, 'projectId');
   return onRpc(deps, async (scoped) => {
-    const entry = deps.readIndex().byArtifact[projectId];
-    if (entry?.surface === 'chat' && entry.chatId) {
+    const entry = await deps.resolveArtifactSurface(scoped, projectId, deps);
+    if (entry.surface === 'chat') {
       const messages = await deps.readChatMessages(scoped, entry.chatId, deps);
       const { workspaceSessionId } = entry;
       let session = null;
@@ -95,8 +100,7 @@ export async function artifactsStatus(args = {}, overrides = {}) {
         account: currentAccount(), backend: 'artifacts', ...(session ? { workspaceSessionId } : {}),
         sessionStatus: session?.status ?? null, workerStatus: session?.worker_status ?? null };
     }
-    const sessionId = await deps.resolveSessionId(scoped, projectId, deps);
-    if (!sessionId) throw new Error(`no Cowork session found for artifact ${projectId}`);
+    const { sessionId } = entry;
     const [session, events] = await Promise.all([
       deps.ccrRequest(scoped, `/v1/code/sessions/${encodeURIComponent(sessionId)}`), deps.readAllEvents(scoped, sessionId, deps),
     ]);

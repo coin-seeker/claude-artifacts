@@ -17,6 +17,9 @@ export async function artifactsPreview(args = {}, overrides = {}) {
     const manifest = await deps.getManifest(scoped, design.projectId, deps);
     const { assets } = await loadArtifactAssets(design.projectId, manifest, deps);
     const entries = [...assets.values()].map((asset) => ({ path: asset.path, type: 'file', contentType: asset.contentType }));
+    if (!entries.some((entry) => /\.html?$/i.test(entry.path))) {
+      throw new Error(`HTML preview is unsupported for ${design.typeTitle || design.artifactType || 'this artifact'} without HTML files; use artifact_pull`);
+    }
     const result = await deps.previewProject(scoped, design.projectId, {
       path: args.path?.replace(/^project\//, ''), out: args.dir ?? args.out,
       width: args.width, height: args.height, ...(clip ? { clip } : {}), projectName: design.name,

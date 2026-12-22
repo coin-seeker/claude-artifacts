@@ -2,10 +2,10 @@ import { ensureSession, withRpcPage } from '../session.mjs';
 import { readIndex } from './index-store.mjs';
 import { resolveSessionId, toIso } from './listing.mjs';
 import { readAllEvents } from './read-tools.mjs';
-import { readChatMessages } from './chat-turn.mjs';
+import { readChatMessages, resolveArtifactSurface } from './chat-turn.mjs';
 import { isRealPrompt } from './turn.mjs';
 
-const READ_DEPS = { ensureSession, withRpcPage, readIndex, resolveSessionId, readAllEvents, readChatMessages };
+const READ_DEPS = { ensureSession, withRpcPage, readIndex, resolveSessionId, readAllEvents, readChatMessages, resolveArtifactSurface };
 
 function origin(text) {
   if (text.startsWith('Sync the attached materialized design-system package.') || text.startsWith('Correct the previous sync.')) return 'mcp-sync';
@@ -86,13 +86,12 @@ export async function artifactsHistory(args = {}, overrides = {}) {
   const session = await deps.ensureSession({ visible: false });
   return deps.withRpcPage(session, async (page) => {
     const scoped = { ...session, page };
-    const entry = deps.readIndex().byArtifact[projectId];
-    if (entry?.surface === 'chat' && entry.chatId) {
+    const entry = await deps.resolveArtifactSurface(scoped, projectId, deps);
+    if (entry.surface === 'chat') {
       const messages = await deps.readChatMessages(scoped, entry.chatId, deps);
       return { projectId, backend: 'artifacts', surface: 'chat', sessionId: entry.sessionId ?? null, chatId: entry.chatId, turns: chatTurns(messages) };
     }
-    const sessionId = await deps.resolveSessionId(scoped, projectId, deps);
-    if (!sessionId) throw new Error(`no Cowork session found for artifact ${projectId}`);
+    const { sessionId } = entry;
     const events = await deps.readAllEvents(scoped, sessionId, deps);
     return { projectId, backend: 'artifacts', surface: 'cowork', sessionId, chatId: null, turns: coworkTurns(events) };
   });

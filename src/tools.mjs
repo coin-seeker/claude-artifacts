@@ -35,7 +35,7 @@ async function artifactsPull(args = {}, overrides = {}) {
 }
 
 export const ARTIFACTS_IMPL = {
-  design_login: artifactsLogin, design_list: artifactsList, design_create: artifactsCreate,
+  design_login: artifactsLogin, design_list: (args, deps) => artifactsList({ type: 'design', ...args }, deps), design_create: artifactsCreate,
   design_iterate: artifactsIterate, design_pull: artifactsPull, design_preview: artifactsPreview,
   design_get: artifactsGet, design_status: artifactsStatus, design_check: artifactsCheck,
   design_edit: artifactsEdit, design_delete: artifactsDelete, design_variants: artifactsVariants,

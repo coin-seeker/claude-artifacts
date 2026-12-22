@@ -15,7 +15,8 @@ import { readAllEvents, isRealPrompt, EMPTY_SIGNATURE } from './turn.mjs';
 import * as composer from './composer.mjs';
 import { confirmSubmitted, monitorUntilSettled, waitForArtifactTurn } from './generation-wait.mjs';
 import { artifactIdFromUrl, parseDesignLocation } from './surface.mjs';
-import { readChatMessages, chatPromptCount, chatIdle, findWorkspaceSessionId } from './chat-turn.mjs';
+import { readChatMessages, chatPromptCount, chatIdle, findWorkspaceSessionId, resolveArtifactSurface } from './chat-turn.mjs';
+import { resolveArtifactType, typeFields, isLiveContent } from './types.mjs';
 import { ensureBypassMode } from './auto-approve.mjs';
 import { withPublishGuidance } from './publish-guidance.mjs';
 
@@ -26,7 +27,7 @@ const FLOW_DEPS = {
   ensureSession, withOperationPage, withRpcPage, frameRequest, ccrRequest,
   findByName, updateEntry, removeEntry, readIndex, readChatMessages, findWorkspaceSessionId, resolveDesign, resolveSessionId, getManifest, artifactSignature,
   readAllEvents, ...composer, confirmSubmitted, monitorUntilSettled, waitForArtifactTurn, now: Date.now,
-  artifactsIterate, logEvent, ensureBypassMode,
+  artifactsIterate, logEvent, ensureBypassMode, resolveArtifactSurface, resolveArtifactType,
 };
 
 // Unattended runs: switch the Cowork session to bypassPermissions as soon as the prompt lands, so tools
@@ -89,8 +90,15 @@ async function finishTurn(scoped, turn, deps) {
   return { ...result, ...settled };
 }
 
+function validateChoice(args, key) {
+  if (key === 'design') return assertDesignSystemChoice(args);
+  if (args.designSystem != null) throw new Error(`designSystem is not supported for ${key} artifacts`);
+  return null;
+}
+
 export async function artifactsCreate(args = {}, overrides = {}) {
-  const choice = assertDesignSystemChoice(args);
+  const type = args.type ?? 'design';
+  const earlyChoice = type === 'design' ? assertDesignSystemChoice(args) : null;
   const deps = { ...FLOW_DEPS, ...overrides };
   const prompt = requireString(args.prompt, 'prompt');
   const request = resolveOptionalModel(args.model);
@@ -98,21 +106,27 @@ export async function artifactsCreate(args = {}, overrides = {}) {
   const attachments = resolveAttachments(args.attachments);
   const name = sanitizeName(args.name || prompt.replace(/\s+/g, ' ').slice(0, 64));
   const session = await deps.ensureSession({ visible: false });
+  const info = await deps.withRpcPage(session, (page) => deps.resolveArtifactType({ ...session, page }, type, deps));
+  const choice = earlyChoice ?? validateChoice(args, info.key);
+  const fields = typeFields(info);
+  // Untyped legacy Design callers rely on the exact create envelope.
+  const metadata = args.type === undefined ? {} : fields;
   if (args.name && args.fresh !== true) {
-    let existing = deps.findByName(name);
-    if (!existing) {
+    let existing = deps.findByName(name, info.slug);
+    if (existing?.typeSlug !== info.slug) {
       existing = await deps.withRpcPage(session, async (page) => {
-        try { return await deps.resolveDesign({ ...session, page }, { name }, deps); }
+        try { return await deps.resolveDesign({ ...session, page }, { name, type: info.slug }, deps); }
         catch (error) {
           if (!(error instanceof Error) || error.message !== `remote project not found by name: ${name}`) throw error;
           return null;
         }
       });
     }
-    if (existing) {
+    if (existing?.typeSlug === info.slug) {
       if (attachments.length) throw new Error(`attachments need a new artifact, but "${name}" already exists; use a new name or fresh: true`);
-      const result = await deps.artifactsIterate({ projectId: existing.projectId, prompt, model: args.model, effort: args.effort, wait: args.wait, timeoutMs: args.timeoutMs, ...(choice.designSystem ? { designSystem: choice.designSystem } : {}) }, deps);
-      return { ...result, ...designSystemChoiceEcho(choice), name, reused: true };
+      deps.updateEntry(existing.projectId, fields);
+      const result = await deps.artifactsIterate({ projectId: existing.projectId, prompt, model: args.model, effort: args.effort, wait: args.wait, timeoutMs: args.timeoutMs, ...(choice?.designSystem ? { designSystem: choice.designSystem } : {}) }, deps);
+      return { ...result, ...metadata, ...(choice ? designSystemChoiceEcho(choice) : {}), name, reused: true };
     }
   }
   return deps.withOperationPage(session, async (page) => {
@@ -120,15 +134,15 @@ export async function artifactsCreate(args = {}, overrides = {}) {
     let created;
     let sent = false;
     try {
-      created = await deps.openNewDesign(page);
+      created = choice ? await deps.openNewDesign(page) : await deps.openNewArtifact(page, info);
       const { projectId, sessionId } = created;
       deps.updateEntry(projectId, { pendingCreateAt: new Date(deps.now()).toISOString() });
       await deps.frameRequest(scoped, 'POST', `/api/frame/retitle/${encodeURIComponent(projectId)}`, { title: name });
-      deps.updateEntry(projectId, { name, sessionId, ...(created.surface ? { surface: created.surface, chatId: created.chatId } : {}) });
+      deps.updateEntry(projectId, { name, ...fields, sessionId, ...(created.surface ? { surface: created.surface, chatId: created.chatId } : {}) });
       await deps.waitForInput(page);
       const model = await deps.applyModelArtifacts(page, request);
       const selectedEffort = await deps.applyEffortArtifacts(page, effort);
-      const system = await deps.applyDesignSystemArtifacts(page, choice.designSystem ?? null);
+      const system = choice ? await deps.applyDesignSystemArtifacts(page, choice.designSystem ?? null) : null;
       for (const file of attachments) await deps.attachFile(page, file, path.basename(file));
       let baseline;
       try { baseline = deps.artifactSignature((await deps.getManifest(scoped, projectId, deps)).files); }
@@ -137,7 +151,7 @@ export async function artifactsCreate(args = {}, overrides = {}) {
         if (!(error instanceof ArtifactsHttpError) || error.status !== 404) throw error;
         baseline = EMPTY_SIGNATURE;
       }
-      await deps.sendPrompt(page, withPublishGuidance(prompt));
+      await deps.sendPrompt(page, info.isLiveContent ? prompt : withPublishGuidance(prompt));
       sent = true;
       deps.updateEntry(projectId, { pendingCreateAt: null });
       await deps.confirmSubmitted(scoped, created.surface === 'chat' ? created : sessionId, 0, deps);
@@ -145,9 +159,9 @@ export async function artifactsCreate(args = {}, overrides = {}) {
         ? await deps.findWorkspaceSessionId(scoped, created.chatId, deps).catch(() => null) : null;
       await bypassPermissions(scoped, projectId, created.surface === 'chat' ? workspaceSessionId : sessionId, deps);
       deps.updateEntry(projectId, { ...(workspaceSessionId ? { workspaceSessionId } : {}), lastSubmitSignature: baseline, submittedAt: new Date(deps.now()).toISOString(), promptCountAtSubmit: 1 });
-      const echo = system.name ? { designSystem: system.name } : designSystemChoiceEcho(choice);
-      const result = await finishTurn(scoped, { ...created, model: model.apiId, effort: selectedEffort, echo, baseline, wait: args.wait !== false, timeoutMs: Number(args.timeoutMs ?? 360_000) }, deps);
-      return { ...result, name };
+      const echo = system?.name ? { designSystem: system.name } : choice ? designSystemChoiceEcho(choice) : {};
+      const result = await finishTurn(scoped, { ...created, liveContent: info.isLiveContent, model: model.apiId, effort: selectedEffort, echo, baseline, wait: args.wait !== false, timeoutMs: Number(args.timeoutMs ?? 360_000) }, deps);
+      return { ...result, ...metadata, name };
     } catch (error) {
       const location = created ?? parseDesignLocation(page.url?.() ?? '');
       const projectId = location?.projectId ?? artifactIdFromUrl(page.url?.());
@@ -169,24 +183,25 @@ export async function artifactsIterate(args = {}, overrides = {}) {
   const request = resolveOptionalModel(args.model);
   const effort = resolveEffort(request, args.effort);
   const session = await deps.ensureSession({ visible: false });
-  const entry = deps.readIndex().byArtifact[projectId];
-  const chat = entry?.surface === 'chat' && entry.chatId ? { surface: 'chat', chatId: entry.chatId, sessionId: null, projectId } : null;
-  const sessionId = await deps.withRpcPage(session, async (page) => {
+  const entry = await deps.withRpcPage(session, async (page) => {
     const scoped = { ...session, page };
-    if (chat) {
+    const target = await deps.resolveArtifactSurface(scoped, projectId, deps);
+    if (target.artifactType && target.artifactType !== 'design') validateChoice(args, target.artifactType);
+    if (target.surface === 'chat') {
       let state;
       try {
-        if (entry.workspaceSessionId) state = await deps.ccrRequest(scoped, `/v1/code/sessions/${encodeURIComponent(entry.workspaceSessionId)}`);
+        if (target.workspaceSessionId) state = await deps.ccrRequest(scoped, `/v1/code/sessions/${encodeURIComponent(target.workspaceSessionId)}`);
       } catch { /* Fall back to terminal chat messages if the backing session is unavailable. */ }
-      if (!chatIdle(await deps.readChatMessages(scoped, chat.chatId, deps), state)) throw new Error(`a turn is still running on ${projectId}; poll design_check first`);
-      return null;
+      if (!chatIdle(await deps.readChatMessages(scoped, target.chatId, deps), state)) throw new Error(`a turn is still running on ${projectId}; poll design_check first`);
+      return target;
     }
-    const id = await deps.resolveSessionId(scoped, projectId, deps);
-    if (!id) throw new Error(`no Cowork session found for artifact ${projectId}`);
-    const state = await deps.ccrRequest(scoped, `/v1/code/sessions/${encodeURIComponent(id)}`);
+    const state = await deps.ccrRequest(scoped, `/v1/code/sessions/${encodeURIComponent(target.sessionId)}`);
     if (state.worker_status !== 'idle') throw new Error(`a turn is still running on ${projectId}; poll design_check first`);
-    return id;
+    return target;
   });
+  const { sessionId } = entry;
+  const chat = entry.surface === 'chat' ? { surface: 'chat', chatId: entry.chatId, sessionId: null, projectId } : null;
+  const liveContent = isLiveContent(entry.artifactType);
   return deps.withOperationPage(session, async (page) => {
     const scoped = { ...session, page };
     await deps.openDesignSession(page, chat ?? sessionId, projectId);
@@ -202,23 +217,29 @@ export async function artifactsIterate(args = {}, overrides = {}) {
     const baseline = deps.artifactSignature((await deps.getManifest(scoped, projectId, deps)).files);
     const before = chat ? chatPromptCount(await deps.readChatMessages(scoped, chat.chatId, deps))
       : (await deps.readAllEvents(scoped, sessionId, deps)).filter(isRealPrompt).length;
-    await deps.sendPrompt(page, withPublishGuidance(prompt));
+    await deps.sendPrompt(page, liveContent ? prompt : withPublishGuidance(prompt));
     await deps.confirmSubmitted(scoped, chat ?? sessionId, before, deps);
     if (chat && workspaceSessionId === null) {
       workspaceSessionId = await deps.findWorkspaceSessionId(scoped, chat.chatId, deps).catch(() => null);
     }
     await bypassPermissions(scoped, projectId, chat ? workspaceSessionId : sessionId, deps);
     deps.updateEntry(projectId, { sessionId, ...(chat ? { surface: chat.surface, chatId: chat.chatId } : {}), ...(workspaceSessionId ? { workspaceSessionId } : {}), lastSubmitSignature: baseline, submittedAt: new Date(deps.now()).toISOString(), promptCountAtSubmit: before + 1 });
-    return finishTurn(scoped, { projectId, sessionId, ...chat, model: model.apiId, effort: selectedEffort, echo, baseline, wait: args.wait !== false, timeoutMs: Number(args.timeoutMs ?? 240_000) }, deps);
+    return finishTurn(scoped, { projectId, sessionId, ...chat, liveContent, model: model.apiId, effort: selectedEffort, echo, baseline, wait: args.wait !== false, timeoutMs: Number(args.timeoutMs ?? 240_000) }, deps);
   });
 }
 
 export async function artifactsVariants(args = {}, overrides = {}) {
-  assertDesignSystemChoice(args);
+  if ((args.type ?? 'design') === 'design') assertDesignSystemChoice(args);
+  else if (args.designSystem != null || args.type === 'Design') {
+    const deps = { ...FLOW_DEPS, ...overrides };
+    const session = await deps.ensureSession({ visible: false });
+    const info = await deps.withRpcPage(session, (page) => deps.resolveArtifactType({ ...session, page }, args.type, deps));
+    validateChoice(args, info.key);
+  }
   const create = overrides.artifactsCreate ?? artifactsCreate;
   const preview = overrides.artifactsPreview ?? (async (input) => (await import('./preview.mjs')).artifactsPreview(input, overrides));
   // Variants submit and return pending ids, like design_create(wait:false): blocking until every
   // generation finished outlived the MCP client timeout in live QA. Poll each id with design_check;
   // there is nothing to preview yet.
-  return generateVariants({ ...args, preview: false }, { create: (input) => create({ ...input, wait: false }, overrides), preview, concurrency: overrides.concurrency });
+  return generateVariants({ ...args, preview: false }, { create: (input) => create({ ...input, type: args.type, wait: false }, overrides), preview, concurrency: overrides.concurrency });
 }

@@ -9,6 +9,7 @@ export function fixture(patch = {}) {
     ensureSession: async () => { calls.push('session'); return { page, org: 'org' }; },
     withOperationPage: async (_session, fn) => fn(page),
     withRpcPage: async (_session, fn) => fn(page),
+    resolveArtifactType: async () => ({ key: 'design', slug: 'design-id', title: 'Design', isLiveContent: false }),
     findByName: () => null,
     resolveDesign: async () => { throw new Error('remote project not found by name: Card'); },
     openNewDesign: async () => { calls.push('open'); return { projectId: 'id', sessionId: 'cse_test' }; },
@@ -60,7 +61,7 @@ test('Given no grounding choice, when creating, then no session is touched', asy
 });
 test('Given an indexed name, when creating without fresh, then iterate receives the requested grounding', async () => {
   let received;
-  const { deps } = fixture({ findByName: () => ({ projectId: 'existing' }), artifactsIterate: async (args) => { received = args; return { backend: 'artifacts' }; } });
+  const { deps } = fixture({ findByName: () => ({ projectId: 'existing', typeSlug: 'design-id' }), artifactsIterate: async (args) => { received = args; return { backend: 'artifacts' }; } });
   const result = await artifactsCreate({ name: 'Card', prompt: 'card', designSystem: 'Brand', wait: false }, deps);
   assert.equal(received.projectId, 'existing');
   assert.equal(received.designSystem, 'Brand');
@@ -70,7 +71,7 @@ test('Given an indexed name, when creating without fresh, then iterate receives 
 });
 test('Given an exact remote name, when creating, then the remote artifact is reused', async () => {
   let reusedId;
-  const { deps } = fixture({ resolveDesign: async () => ({ projectId: 'remote' }), artifactsIterate: async (args) => { reusedId = args.projectId; return {}; } });
+  const { deps } = fixture({ resolveDesign: async () => ({ projectId: 'remote', typeSlug: 'design-id' }), artifactsIterate: async (args) => { reusedId = args.projectId; return {}; } });
   await artifactsCreate({ name: 'Card', prompt: 'card', withoutDesignSystem: true }, deps);
   assert.equal(reusedId, 'remote');
 });

@@ -1,9 +1,11 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { homeUrl } from '../backend.mjs';
 import { matchDesignSystem } from '../design-system.mjs';
 import { extractModelLabel, findModelCandidate, selectModelCandidate, matchEffortOption } from '../model.mjs';
 import { artifactUrl } from './listing.mjs';
-import { parseDesignLocation } from './surface.mjs';
+import { parseDesignLocation, createdLocation, openNewDesign, openNewDesignSystem, openTemplateChat, clickTemplate, poll } from './surface.mjs';
+
+export { openNewDesign, openNewDesignSystem };
+export { openDesignSession, waitForInput } from './surface.mjs';
 
 export const PICKER_MISSING = 'Design system picker is unavailable in this Cowork composer, so the design system cannot be (re)selected for this turn. Omit designSystem, or start a new artifact with design_create.';
 // A conversation backed by a Cowork session (opened before the account moved to the chat surface) has no
@@ -22,16 +24,6 @@ const DS_OPTIONS = '[role=menuitemcheckbox]';
 // Korean UI (2026-10-15): "디자인 시스템:\n<name>".
 const PICKER_TEXT = 'Choose design system|Design system:|No design system|디자인 시스템:|디자인 시스템 선택|디자인 시스템 없음';
 const PICKER = { selector: 'button', text: PICKER_TEXT };
-
-async function poll(read, message, timeoutMs = 30_000) {
-  const deadline = Date.now() + timeoutMs;
-  do {
-    const value = await read();
-    if (value) return value;
-    await delay(500);
-  } while (Date.now() < deadline);
-  throw new Error(typeof message === 'function' ? message() : message);
-}
 
 // Self-contained callbacks are serialized by Playwright. No locator actions depend on rAF.
 export function domClick(page, target) {
@@ -72,55 +64,22 @@ async function setMenuOpen(page, trigger, open) {
 
 const closeQuietly = (page, trigger) => setMenuOpen(page, trigger, false).catch(() => {});
 
-export async function waitForInput(page) {
-  await poll(() => page.evaluate(() => !!document.querySelector('[data-testid=chat-input]')), 'Design composer input unavailable');
-}
+// Korean labels measured 2026-12-22. English labels are unverified best-effort fallbacks.
+const templateLabels = {
+  doc: ['문서', 'Docs'], slides: ['슬라이드', 'Slides'], sheet: ['스프레드시트', 'Sheets'],
+  data: ['데이터', 'Data'], whiteboard: ['화이트보드', 'Whiteboard'], '3d': ['3D Builds'],
+};
 
-// Home "new artifact" cards (Slides / Design / Design System) carry no aria-label; their label is
-// prefixed with an icon-font glyph and a newline (U+E0B8, seen 2026-10-25), so Private Use Area
-// characters are dropped before an exact-label comparison. `ariaLabels` keeps older home layouts working.
-function clickHomeCard(page, labels, ariaLabels = []) {
-  return page.evaluate(({ labels, ariaLabels }) => {
-    const label = (element) => String(element.innerText ?? '').replace(/[\uE000-\uF8FF]/g, '').trim();
-    const usable = (element) => element.getClientRects().length && !element.disabled;
-    const buttons = [...document.querySelectorAll('button')].filter(usable);
-    const button = buttons.find((element) => labels.includes(label(element)))
-      ?? buttons.find((element) => ariaLabels.includes(element.getAttribute('aria-label')));
-    if (!button) return false;
-    button.click();
-    return true;
-  }, { labels, ariaLabels });
-}
-
-// A home card click first routes to a client placeholder id (a57e1d00-0000-…), then replaces it with the id
-// returned by POST /api/frame/types/<type>/create about 0.7 s later (measured 2026-12-05). The placeholder is
-// unknown to the server (retitle and delete answer 404), so only an id seen on two consecutive polls counts.
-const PLACEHOLDER_ARTIFACT = /^a57e1d00-0000-/i;
-// Several creates on one Chrome delay the home cards: with five tabs the click landed after 2.4–29.1 s
-// (measured 2026-12-06), so the default 30 s poll gave "card unavailable" on the slowest tab.
-const HOME_CARD_TIMEOUT_MS = 90_000;
-function createdLocation(page, message) {
-  let previous = null;
-  return poll(() => {
-    const location = parseDesignLocation(page.url());
-    if (!location || PLACEHOLDER_ARTIFACT.test(location.projectId)) { previous = null; return null; }
-    if (previous === location.projectId) return location;
-    previous = location.projectId;
-    return null;
-  }, message);
-}
-
-export async function openNewDesign(page) {
-  await page.goto(homeUrl(), { waitUntil: 'domcontentloaded' });
-  // 2026-11-05 home: a "Design"/"디자인" card. Before that: "Design, New" (en) / "디자인, 신규" (ko) aria-labels.
-  await poll(() => clickHomeCard(page, ['Design', '디자인'], ['Design, New', '디자인, 신규']), 'New Design card unavailable', HOME_CARD_TIMEOUT_MS);
-  return createdLocation(page, 'New Design artifact URL unavailable');
-}
-
-export async function openNewDesignSystem(page) {
-  await page.goto('https://claude.ai/artifacts/design', { waitUntil: 'domcontentloaded' });
-  await poll(() => clickHomeCard(page, ['Design System', '디자인 시스템']), 'New Design System card unavailable', HOME_CARD_TIMEOUT_MS);
-  return createdLocation(page, 'New Design System URL unavailable');
+export async function openNewArtifact(page, info) {
+  if (info.key === 'design') return openNewDesign(page);
+  if (info.key === 'design-system') return openNewDesignSystem(page);
+  if (info.showInCreateMenus === false) throw new Error(`${info.title} is not available in the artifact create menu`);
+  await page.goto('https://claude.ai/artifacts', { waitUntil: 'domcontentloaded' });
+  await clickRequired(page, { selector: 'button[aria-label="템플릿으로 새로 만들기"], button[aria-label="Create from template"], button[aria-label="New from template"]' });
+  const click = () => clickTemplate(page, templateLabels[info.key] ?? [info.title]);
+  if (info.isLiveContent) return openTemplateChat(page, info, click);
+  await click();
+  return createdLocation(page, `New ${info.title} artifact URL unavailable`);
 }
 
 export async function openDesignSystemChat(page, artifactId) {
@@ -136,13 +95,6 @@ export async function attachFile(page, filePath, name) {
   await page.setInputFiles('[data-testid=file-upload]', filePath);
   await poll(() => page.evaluate((filename) => [...document.querySelectorAll('[data-testid=file-thumbnail]')]
     .some((element) => element.innerText.includes(filename)), name), `Attachment thumbnail unavailable: ${name}`, 60_000);
-}
-
-export async function openDesignSession(page, sessionId, projectId) {
-  const location = typeof sessionId === 'object' && sessionId !== null ? sessionId : { sessionId, projectId };
-  await page.goto(artifactUrl(projectId ?? location.projectId, location.sessionId, location.chatId), { waitUntil: 'domcontentloaded' });
-  await waitForInput(page);
-  return parseDesignLocation(page.url());
 }
 
 export function pickerState(page) {

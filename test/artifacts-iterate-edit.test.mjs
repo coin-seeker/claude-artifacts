@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { artifactsIterate, artifactsEdit, artifactsVariants, confirmSubmitted, monitorUntilSettled } from '../src/artifacts/generate.mjs';
+import { artifactsIterate, artifactsEdit as edit, artifactsVariants, confirmSubmitted, monitorUntilSettled } from '../src/artifacts/generate.mjs';
 import { PICKER_MISSING } from '../src/artifacts/composer.mjs';
 import { waitForArtifactTurn } from '../src/artifacts/generation-wait.mjs';
+
+const artifactsEdit = (args, deps) => edit(args, iterateDeps({
+  getManifest: async () => ({ files: [{ path: 'project/x' }] }), ...deps,
+}));
 
 function iterateDeps(patch = {}) {
   let pages = 0;

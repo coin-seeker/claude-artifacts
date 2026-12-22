@@ -90,7 +90,7 @@ export function sessionStallMs(session, stallMs) {
 }
 
 // This domain snapshot preserves the approved classifier's public input contract.
-export function classifyArtifactTurn({ session, events, signature, submitSignature, now = Date.now(), stallMs = Number(process.env.CLAUDE_DESIGN_STALL_MS || 600_000) }) {
+export function classifyArtifactTurn({ session, events, signature, submitSignature, liveContent = false, now = Date.now(), stallMs = Number(process.env.CLAUDE_DESIGN_STALL_MS || 600_000) }) {
   const ordered = newestFirst(events);
   const base = { lastMessageRole: lastMessageRole(ordered) };
   if (session.requires_action_details_list?.length) {
@@ -123,7 +123,7 @@ export function classifyArtifactTurn({ session, events, signature, submitSignatu
     if (is_error || subtype !== 'success') return { ...base, ...usage, status: 'interrupted', problem: `result_${subtype || 'error'}` };
     const changed = signature !== EMPTY_SIGNATURE && (submitSignature == null || signature !== submitSignature);
     if (!changed && question.problem) return { ...base, ...usage, ...question, status: 'awaiting_input' };
-    return { ...base, ...usage, ...question, status: changed ? 'done' : 'no_output' };
+    return { ...base, ...usage, ...question, status: liveContent || changed ? 'done' : 'no_output' };
   }
   // The worker can still read idle for a moment after the prompt lands, before it picks the turn up.
   const receivedAt = Number(prompt?.payload.server_received_wall_ms);

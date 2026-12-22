@@ -105,7 +105,7 @@ test('Given DS instances, when opting in with a design limit, then systems appen
     readIndex: () => ({ byArtifact: { system: { sessionId: 'cse_index' } } }),
   });
   assert.equal(result.length, 2);
-  assert.deepEqual(result[1], { projectId: 'system', name: 'System', type: 'PROJECT_TYPE_DESIGN_SYSTEM', backend: 'artifacts', sessionId: 'cse_index', url: 'https://claude.ai/cowork/cse_index?artifact=system' });
+  assert.deepEqual(result[1], { projectId: 'system', name: 'System', type: 'PROJECT_TYPE_DESIGN_SYSTEM', backend: 'artifacts', sessionId: 'cse_index', url: 'https://claude.ai/cowork/cse_index?artifact=system', artifactType: 'design-system', typeSlug: 'ds', typeTitle: 'Design System' });
 });
 
 test('Given DS opt-in and detailsFor, when calling the tool, then only the DS manifest contributes a signature', async () => {

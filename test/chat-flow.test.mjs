@@ -169,7 +169,8 @@ test('Given verified indexed Chat DS, when syncing, then skipped result also omi
 
 test('Given Chat literal edit, when verifying, then edit result omits sessionId', async () => {
   let reads = 0;
-  const deps = { artifactsGet: async () => ({ text: reads++ ? 'b' : 'a', version: 1 }), artifactsIterate: async () => ({ url }) }; // Given
+  const deps = { ...readDeps([]), getManifest: async () => ({ files: [{ path: 'project/card.html' }] }),
+    artifactsGet: async () => ({ text: reads++ ? 'b' : 'a', version: 1 }), artifactsIterate: async () => ({ url }) }; // Given
   const result = await artifactsEdit({ projectId: ID, path: 'card.html', edits: [{ oldString: 'a', newString: 'b' }] }, deps); // When
   assert.equal(result.verified, true); // Then
   assert.equal(Object.hasOwn(result, 'sessionId'), false);

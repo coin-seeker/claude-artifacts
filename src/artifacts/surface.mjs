@@ -1,4 +1,17 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { homeUrl } from '../backend.mjs';
+import { artifactUrl } from './listing.mjs';
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Docs and Sheets land on /artifact/<short> (2026-12-22); that token is not the frame UUID.
+export function parseCreateResponse(body) {
+  const uuid = (id) => typeof id === 'string' && UUID.test(id);
+  const projectId = [body?.artifact_uuid, body?.artifact_id, body?.artifact?.id, body?.artifact?.uuid, body?.id, body?.slug].find(uuid);
+  const chatId = [body?.chat_uuid, body?.chat_id, body?.chat?.uuid, body?.chat_conversation_uuid, body?.conversation_uuid, body?.conversation_id, body?.conversation?.uuid].find(uuid);
+  if (!projectId || !chatId) throw new Error('Missing artifact or chat UUID in artifact create response');
+  return { surface: 'chat', sessionId: null, chatId, projectId };
+}
 
 function designUrl(value) {
   try {
@@ -25,4 +38,89 @@ export function parseDesignLocation(value) {
   const chat = /^\/chat\/([^/]+)$/.exec(url.pathname);
   if (chat && UUID.test(chat[1])) return { surface: 'chat', sessionId: null, chatId: chat[1], projectId };
   return null;
+}
+
+export async function poll(read, message, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  do {
+    const value = await read();
+    if (value) return value;
+    await delay(500);
+  } while (Date.now() < deadline);
+  throw new Error(typeof message === 'function' ? message() : message);
+}
+
+// Home cards carry an icon-font glyph and a newline (U+E0B8, 2026-10-25). Keep older aria-labels working.
+function clickHomeCard(page, labels, ariaLabels = []) {
+  return page.evaluate(({ labels, ariaLabels }) => {
+    const label = (element) => String(element.innerText ?? '').replace(/[\uE000-\uF8FF]/g, '').trim();
+    const usable = (element) => element.getClientRects().length && !element.disabled;
+    const buttons = [...document.querySelectorAll('button')].filter(usable);
+    const button = buttons.find((element) => labels.includes(label(element)))
+      ?? buttons.find((element) => ariaLabels.includes(element.getAttribute('aria-label')));
+    if (!button) return false;
+    button.click();
+    return true;
+  }, { labels, ariaLabels });
+}
+
+// A home card click first routes to a client placeholder id, then replaces it with the id returned by
+// POST /api/frame/types/<type>/create about 0.7 s later (2026-12-05). Only accept stable server ids.
+const PLACEHOLDER_ARTIFACT = /^a57e1d00-0000-/i;
+// Five concurrent tabs delayed the home cards by 2.4–29.1 s on 2026-12-06.
+const HOME_CARD_TIMEOUT_MS = 90_000;
+export function createdLocation(page, message) {
+  let previous = null;
+  return poll(() => {
+    const location = parseDesignLocation(page.url());
+    if (!location || PLACEHOLDER_ARTIFACT.test(location.projectId)) { previous = null; return null; }
+    if (previous === location.projectId) return location;
+    previous = location.projectId;
+    return null;
+  }, message);
+}
+
+export async function openNewDesign(page) {
+  await page.goto(homeUrl(), { waitUntil: 'domcontentloaded' });
+  await poll(() => clickHomeCard(page, ['Design', '디자인'], ['Design, New', '디자인, 신규']), 'New Design card unavailable', HOME_CARD_TIMEOUT_MS);
+  return createdLocation(page, 'New Design artifact URL unavailable');
+}
+
+export async function openNewDesignSystem(page) {
+  await page.goto('https://claude.ai/artifacts/design', { waitUntil: 'domcontentloaded' });
+  await poll(() => clickHomeCard(page, ['Design System', '디자인 시스템']), 'New Design System card unavailable', HOME_CARD_TIMEOUT_MS);
+  return createdLocation(page, 'New Design System URL unavailable');
+}
+
+export function clickTemplate(page, labels) {
+  return poll(() => page.evaluate((names) => {
+    const item = [...document.querySelectorAll('[role=menu][data-open] [role=menuitem]')].find((element) => {
+      const first = element.innerText.replace(/[\uE000-\uF8FF]/g, '').trim().split('\n')[0].trim();
+      return names.includes(first.replace(/\s*\(베타\)$/, ''));
+    });
+    if (!item) return false;
+    item.click();
+    return true;
+  }, labels), `Artifact template unavailable: ${labels[0]}`);
+}
+
+export async function openTemplateChat(page, info, click) {
+  const [response] = await Promise.all([
+    page.waitForResponse((res) => res.request().method() === 'POST' && designUrl(res.url())?.pathname === `/api/frame/types/${info.slug}/create`),
+    click(),
+  ]);
+  const created = parseCreateResponse(await response.json());
+  await page.goto(artifactUrl(created.projectId, null, created.chatId), { waitUntil: 'domcontentloaded' });
+  return created;
+}
+
+export async function waitForInput(page) {
+  await poll(() => page.evaluate(() => !!document.querySelector('[data-testid=chat-input]')), 'Design composer input unavailable');
+}
+
+export async function openDesignSession(page, sessionId, projectId) {
+  const location = typeof sessionId === 'object' && sessionId !== null ? sessionId : { sessionId, projectId };
+  await page.goto(artifactUrl(projectId ?? location.projectId, location.sessionId, location.chatId), { waitUntil: 'domcontentloaded' });
+  await waitForInput(page);
+  return parseDesignLocation(page.url());
 }
