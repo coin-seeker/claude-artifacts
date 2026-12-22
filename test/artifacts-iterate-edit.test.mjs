@@ -89,7 +89,7 @@ test('Given a nonunique replacement, when editing, then no iterate is invoked', 
   assert.equal(calls, 0);
 });
 test('Given an unchanged file after editing, when verifying, then verification fails', async () => {
-  await assert.rejects(artifactsEdit({ projectId: 'id', path: 'x', edits: [{ oldString: 'a', newString: 'b' }] }, { artifactsGet: async () => ({ text: 'a' }), artifactsIterate: async () => ({ sessionId: 'cse_test' }) }), /design_edit verification failed/);
+  await assert.rejects(artifactsEdit({ projectId: 'id', path: 'x', edits: [{ oldString: 'a', newString: 'b' }] }, { artifactsGet: async () => ({ text: 'a' }), artifactsIterate: async () => ({ sessionId: 'cse_test' }) }), /artifact_edit verification failed/);
 });
 test('Given an applied replacement, when editing, then a verified result carries the new version', async () => {
   let reads = 0;
