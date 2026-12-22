@@ -57,7 +57,7 @@ pwd -P
 
 If you use npm, substitute `npm install` for the Bun command. `playwright-core` doesn't download a browser.
 
-Run the [browser-free smoke test in step 4](docs/llm-install.md) with `DIR="$(pwd -P)"`. Expect `claude-artifacts: 18 tools`. Then register the server in your client and sign in as described below.
+Run the [browser-free smoke test in step 4](docs/llm-install.md) with `DIR="$(pwd -P)"`. Expect `claude-artifacts: 19 tools`. Then register the server in your client and sign in as described below.
 
 ## Client configuration
 
@@ -168,6 +168,7 @@ A visible Chrome window opens only if the dedicated profile is signed out. Sign 
 | `artifact_get` | Read one artifact file. |
 | `artifact_status` | Get a conversation summary and the last speaker's role. |
 | `artifact_check` | Check generation progress and whether the project needs input. |
+| `artifact_answer` | Answer a pending `AskUserQuestion` on the same turn. Verified live on chat, not on Cowork. |
 | `artifact_edit` | Apply and verify literal file edits in a turn that counts against usage. |
 | `artifact_delete` | Delete a remote artifact. Requires an explicit user request and `confirm: true`. |
 | `design_system_sync` | Sync and verify a package, or just check it with `verifyOnly: true`. |
@@ -178,7 +179,7 @@ A visible Chrome window opens only if the dedicated profile is signed out. Sign 
 ### Typical workflow
 
 1. Call `artifact_create` with `{"type":"3d","prompt":"Build a 40 mm cube","wait":false}`. Keep the returned `projectId`.
-2. Poll `artifact_check` with that ID while `generating`. Ask the user for an answer on `awaiting_input`.
+2. Poll `artifact_check` with that ID while `generating`. For `AskUserQuestion`, show the user `requiresAction[].questions` and send their answers with `artifact_answer`. If confirmation times out, check again before retrying.
 3. On `done`, call `artifact_pull` with the ID. Check `files`, `exportedFiles` and any `exportErrors` separately.
 4. Send feedback with `artifact_iterate` using the same ID and `wait: false`, then check again.
 
@@ -186,7 +187,7 @@ Set `exports: false` to skip the [default exports](#supported-artifacts) or `exp
 
 ## CLI
 
-Run these from the repository. Replace `<projectId>` with an actual ID before running the last two commands.
+Run these from the repository. Replace `<projectId>` with an actual ID. Use `answer` only for a pending question, with the exact question text from `check`.
 
 ```bash
 node src/server.mjs types
@@ -194,6 +195,7 @@ node src/server.mjs list --type 3d --details
 node src/server.mjs create "Build a 40 mm cube" --type 3d --no-wait
 node src/server.mjs list-systems
 node src/server.mjs check <projectId>
+node src/server.mjs answer <projectId> '{"Side length?":"40 mm"}'
 node src/server.mjs pull <projectId> --export stl --export step
 ```
 

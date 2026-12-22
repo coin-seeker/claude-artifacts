@@ -14,7 +14,7 @@ test('Given variant counts, when normalized for quota, then the generator clamp 
   assert.deepEqual([undefined, 0, -2, 2, 20].map((count) => turnsFor('artifact_variants', { count })), [3, 3, 1, 2, 4]);
   assert.equal(turnsFor('artifact_create', { count: 4 }), 1);
 });
-for (const name of ['artifact_create', 'artifact_iterate', 'artifact_edit', 'artifact_variants', 'design_system_sync']) {
+for (const name of ['artifact_create', 'artifact_iterate', 'artifact_answer', 'artifact_edit', 'artifact_variants', 'design_system_sync']) {
   test(`Given ${name} success, when post-dispatched, then usage becomes dirty`, () => {
     const dirty = [], recount = [];
     afterDispatch(name, { wait: false }, {}, 'sub', { markUsageDirty: (a) => dirty.push(a), scheduleRecount: (a) => recount.push(a) });
@@ -22,6 +22,11 @@ for (const name of ['artifact_create', 'artifact_iterate', 'artifact_edit', 'art
     assert.deepEqual(recount, []);
   });
 }
+for (const wait of [undefined, true]) test(`answer recounts only on explicit wait (wait=${wait})`, () => {
+  const calls = [];
+  afterDispatch('artifact_answer', { wait }, {}, 'demo', { markUsageDirty: () => {}, scheduleRecount: (a) => calls.push(a) });
+  assert.deepEqual(calls, wait ? ['demo'] : []);
+});
 for (const status of ['done', 'no_output', 'interrupted', 'stalled', 'generating', 'awaiting_input']) {
   test(`Given check ${status}, when post-dispatched, then only terminal checks recount`, () => {
     const calls = [];

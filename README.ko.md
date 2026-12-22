@@ -57,7 +57,7 @@ pwd -P
 
 npm을 사용한다면 Bun 명령 대신 `npm install`을 실행하세요. `playwright-core`는 브라우저를 다운로드하지 않습니다.
 
-`DIR="$(pwd -P)"`를 설정하고 [설치 가이드 4단계의 브라우저 없는 동작 검사](docs/llm-install.md)를 실행하세요. `claude-artifacts: 18 tools`가 나오면 아래 설명에 따라 클라이언트에 서버를 등록하고 로그인하세요.
+`DIR="$(pwd -P)"`를 설정하고 [설치 가이드 4단계의 브라우저 없는 동작 검사](docs/llm-install.md)를 실행하세요. `claude-artifacts: 19 tools`가 나오면 아래 설명에 따라 클라이언트에 서버를 등록하고 로그인하세요.
 
 ## 클라이언트 설정
 
@@ -168,6 +168,7 @@ node src/server.mjs login
 | `artifact_get` | 아티팩트의 파일 하나를 읽습니다. |
 | `artifact_status` | 대화 요약과 마지막으로 발언한 주체의 역할을 조회합니다. |
 | `artifact_check` | 생성 진행 상황과 사용자 입력이 필요한지 확인합니다. |
+| `artifact_answer` | 대기 중인 `AskUserQuestion`에 답해 같은 턴을 이어갑니다. 실제 서비스에서는 chat만 검증했고 Cowork는 미검증입니다. |
 | `artifact_edit` | 지정한 문자열을 파일에서 수정하고 결과를 검증합니다. 요금제 사용량에 반영됩니다. |
 | `artifact_delete` | 원격 아티팩트를 삭제합니다. 사용자의 명시적인 요청과 `confirm: true`가 필요합니다. |
 | `design_system_sync` | 패키지를 동기화하고 검증합니다. `verifyOnly: true`를 지정하면 검증만 합니다. |
@@ -178,7 +179,7 @@ node src/server.mjs login
 ### 일반적인 작업 순서
 
 1. `artifact_create`에 `{"type":"3d","prompt":"40 mm 정육면체를 만들어 줘","wait":false}`를 전달합니다. 응답의 `projectId`를 보관하세요.
-2. 상태가 `generating`인 동안 해당 ID로 `artifact_check`를 호출합니다. `awaiting_input`이 나오면 사용자에게 답변을 요청하세요.
+2. 상태가 `generating`인 동안 해당 ID로 `artifact_check`를 호출합니다. `AskUserQuestion`이 나오면 사용자에게 `requiresAction[].questions`를 보여 주고 `artifact_answer`로 답변을 보냅니다. 확인 시간이 초과되면 다시 보내기 전에 상태를 조회하세요.
 3. `done`이 되면 `artifact_pull`을 호출해 `files`, `exportedFiles`, `exportErrors`를 각각 확인합니다.
 4. 같은 ID와 `wait: false`를 지정해 `artifact_iterate`로 수정 요청을 보내고 진행 상황을 다시 확인합니다.
 
@@ -186,7 +187,7 @@ node src/server.mjs login
 
 ## CLI
 
-저장소에서 다음 명령을 실행하세요. 마지막 두 명령의 `<projectId>`는 실제 ID로 바꿔야 합니다.
+저장소에서 다음 명령을 실행하세요. `<projectId>`는 실제 ID로 바꾸세요. `answer`는 대기 중인 질문이 있을 때만 `check`에서 받은 질문 원문으로 실행합니다.
 
 ```bash
 node src/server.mjs types
@@ -194,6 +195,7 @@ node src/server.mjs list --type 3d --details
 node src/server.mjs create "40 mm 정육면체를 만들어 줘" --type 3d --no-wait
 node src/server.mjs list-systems
 node src/server.mjs check <projectId>
+node src/server.mjs answer <projectId> '{"한 변의 길이는?":"40 mm"}'
 node src/server.mjs pull <projectId> --export stl --export step
 ```
 

@@ -70,10 +70,10 @@ Expect exit code 0. `playwright-core` uses installed Chrome. Don't install a sep
 Use the absolute `DIR` from step 3. This sends only `initialize`, `notifications/initialized` and `tools/list` over stdio. It doesn't call a tool or require login.
 
 ```bash
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | node "$DIR/src/server.mjs" | node -e 'const rows=require("node:fs").readFileSync(0,"utf8").trim().split("\n").map(JSON.parse); const name=rows.find(r=>r.id===1)?.result?.serverInfo?.name, tools=rows.find(r=>r.id===2)?.result?.tools; if(name!=="claude-artifacts" || !Array.isArray(tools) || tools.length!==18) throw Error("Unexpected MCP response"); console.log(`${name}: ${tools.length} tools`)'
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | node "$DIR/src/server.mjs" | node -e 'const rows=require("node:fs").readFileSync(0,"utf8").trim().split("\n").map(JSON.parse); const name=rows.find(r=>r.id===1)?.result?.serverInfo?.name, tools=rows.find(r=>r.id===2)?.result?.tools; if(name!=="claude-artifacts" || !Array.isArray(tools) || tools.length!==19 || !tools.some(t=>t.name==="artifact_answer")) throw Error("Unexpected MCP response"); console.log(`${name}: ${tools.length} tools`)'
 ```
 
-Expect `claude-artifacts ready (stdio)` on stderr, `claude-artifacts: 18 tools` on stdout and exit code 0. Stop if the name or count differs. This checks discovery, not account access.
+Expect `claude-artifacts ready (stdio)` on stderr, `claude-artifacts: 19 tools` on stdout and exit code 0. Stop if the name or count differs. This checks discovery, not account access. Do not run `artifact_answer` during installation: its CLI equivalent `node src/server.mjs answer <projectId> '40 mm'` resumes a pending single-question turn.
 
 ## 5. Register the server
 

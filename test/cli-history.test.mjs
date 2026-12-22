@@ -20,6 +20,7 @@ function fixture(tool, result = { projectId: 'project-1' }, env = {}) {
 for (const [argv, tool] of [
   [['create', 'p', 'n'], 'artifact_create'],
   [['iterate', 'project-1', 'p'], 'artifact_iterate'],
+  [['answer', 'project-1', 'small'], 'artifact_answer'],
   [['check', 'project-1'], 'artifact_check'],
   [['pull', '11111111-1111-1111-1111-111111111111'], 'artifact_pull'],
   [['sync', '/package'], 'design_system_sync'],
@@ -35,6 +36,11 @@ for (const [argv, tool] of [
 
 for (const [command, args, expected] of [
   ['list', ['--type', 'sheet'], { type: 'sheet' }],
+  ['answer', ['p', 'free text'], { projectId: 'p', answers: 'free text', wait: false }],
+  ['answer', ['p', '["blue"]'], { projectId: 'p', answers: ['blue'], wait: false }],
+  ['answer', ['p', '[No preference]'], { projectId: 'p', answers: '[No preference]', wait: false }],
+  ['answer', ['p', '{"Size?":"S"}', '--request-id', 'r', '--wait', '--timeout-ms', '900'],
+    { projectId: 'p', answers: { 'Size?': 'S' }, requestId: 'r', wait: true, timeoutMs: 900 }],
   ['create', ['part', 'cube', '--type', '3d'], { prompt: 'part', name: 'cube', type: '3d' }],
   ['pull', ['cube', 'output', '--export', 'stl', '--export', 'step'], { name: 'cube', dir: 'output', zip: false, exports: ['stl', 'step'] }],
   ['pull', ['cube', '--zip', '--no-exports'], { name: 'cube', dir: undefined, zip: true, exports: false }],
@@ -43,6 +49,14 @@ for (const [command, args, expected] of [
   const f = fixture(`artifact_${command}`);
   await runCliCommand([command, ...args], f.deps);
   assert.deepEqual(f.calls, [expected]);
+});
+
+test('invalid answer JSON never echoes answer text in history', async () => {
+  const { runCliCommand } = await import('../src/cli-run.mjs');
+  const f = fixture('artifact_answer');
+  await assert.rejects(runCliCommand(['answer', 'p', '[private]'], f.deps), SyntaxError);
+  assert.doesNotMatch(JSON.stringify(f.events), /private/);
+  assert.equal(f.events[0].ok, false);
 });
 
 test('normalizes caller metadata when CLI caller JSON is supplied', async () => {

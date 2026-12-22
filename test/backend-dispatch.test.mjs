@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { IMPL, ARTIFACTS_IMPL, STANDALONE_IMPL, buildTools, LEGACY_TOOL_ALIASES, canonicalTool } from '../src/tools.mjs';
+import { IMPL, ARTIFACTS_IMPL, STANDALONE_IMPL, STANDALONE_ARTIFACTS_IMPL, buildTools, LEGACY_TOOL_ALIASES, canonicalTool } from '../src/tools.mjs';
 import { handle } from '../src/server.mjs';
 import { probePage } from '../src/session.mjs';
 import { buildToolEvent, snapshotForToolCall } from '../src/history.mjs';
@@ -88,7 +88,11 @@ test('preserves input schemas when advertising the artifacts backend', () => {
   assert.deepEqual(pull.exports.anyOf, [{ const: false }, { type: 'array', items: { type: 'string' } }]);
   delete pull.exports;
   assert.deepEqual(schemas[0], schemas[1]);
-  assert.deepEqual(Object.keys(ARTIFACTS_IMPL).sort(), [...Object.keys(STANDALONE_IMPL).map(canonicalTool), 'artifact_types'].sort());
+  assert.deepEqual(Object.keys(ARTIFACTS_IMPL).sort(), [...Object.keys(STANDALONE_IMPL).map(canonicalTool), 'artifact_types', 'artifact_answer'].sort());
+});
+
+test('standalone rejects artifact_answer without opening a browser', async () => {
+  await assert.rejects(STANDALONE_ARTIFACTS_IMPL.artifact_answer(), /artifact_answer is not supported on the standalone backend/);
 });
 
 test('tools/list hides every legacy alias while tools/call keeps the original event name and pull envelope', async () => {
@@ -97,7 +101,7 @@ test('tools/list hides every legacy alias while tools/call keeps the original ev
   const deps = { send: (message) => sent.push(message), resolveAccountFor: () => 'main', recordToolCall: (input) => events.push(input),
     snapshotForToolCall: () => 'revision-id', IMPL: Object.fromEntries(names.map((name) => [`artifact_${name}`, async (args) => { calls.push([name, args]); return { ok: true }; }])) };
   await handle({ method: 'tools/list', id: 1 }, deps);
-  assert.deepEqual(sent.pop().result.tools.map((item) => item.name).sort(), [...names.map((key) => `artifact_${key}`), 'artifact_types', 'design_system_sync', 'design_system_list'].sort());
+  assert.deepEqual(sent.pop().result.tools.map((item) => item.name).sort(), [...names.map((key) => `artifact_${key}`), 'artifact_types', 'artifact_answer', 'design_system_sync', 'design_system_list'].sort());
   assert.equal(Object.keys(LEGACY_TOOL_ALIASES).length, names.length);
   for (const key of [...names, 'pull']) {
     const name = key === 'pull' && events.length === names.length ? 'artifact_pull' : `design_${key}`;

@@ -155,7 +155,7 @@ test('Given standalone sub, when dispatching, then rejection happens before any 
 test('Given both backend catalogs, when advertising tools, then every optional account is an open string', () => {
   for (const backend of ['artifacts', 'standalone']) { // Given
     const tools = buildTools(backend); // When
-    assert.equal(tools.length, 18); // Then
+    assert.equal(tools.length, 19); // Then
     for (const tool of tools) {
       assert.equal(tool.inputSchema.properties.account.type, 'string');
       assert.equal(tool.inputSchema.properties.account.enum, undefined);

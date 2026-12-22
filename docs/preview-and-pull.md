@@ -1,4 +1,4 @@
-# Preview and pull contracts (0.26.1)
+# Preview and pull contracts (0.27.0)
 
 ## MCP preview
 

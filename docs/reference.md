@@ -1,6 +1,6 @@
 # claude-artifacts reference
 
-Version 0.26.1 registers `claude-artifacts` over stdio. It drives [Artifacts](https://claude.ai/artifacts)
+Version 0.27.0 registers `claude-artifacts` over stdio. It drives [Artifacts](https://claude.ai/artifacts)
 on your own account. Existing `design_*` names in older release notes remain callable aliases,
 but discovery lists only `artifact_*`, `design_system_sync` and `design_system_list`.
 `design_list` still defaults to Design, whereas `artifact_list` defaults to all types. Keep a single
@@ -94,6 +94,7 @@ The migration progressed in these releases:
 - **0.22.0:** design-system sync accepts `verifyOnly:true` / CLI `--verify-only` to compare
   published files without opening a chat, zipping, updating the local index or publishing.
   Standalone rejects this option.
+- **0.27.0:** `artifact_check` shows pending questions and `artifact_answer` resumes the same turn with the user's answers. The catalog now has 19 tools.
 - **0.26.1:** every generation path defaults to **Opus 5.6 / extra** (was Fable 5.2 / extra).
 - **0.23.4:** call history records the requested `effort` next to `model` (null when the call named none), so the dashboard can show which effort a draft was generated with.
 - **0.23.3:** the `design_login` window starts without `--disable-blink-features=AutomationControlled`, and nothing attaches to it over CDP until the profile holds a claude.ai session cookie (read from the browser target, never from the sign-in page). Sign-in was refused in a login window that had the flag and an attached client.
@@ -143,7 +144,7 @@ session links to `https://claude.ai/code/artifact/<projectId>`. Standalone proje
 remain `https://claude.ai/design/p/<projectId>`; ids from one backend are not interchangeable.
 
 `artifact_check` reads the Cowork session and artifact manifest through APIs, without
-navigating the project page or automatically approving permission requests. While the
+navigating the project page. While the
 worker is active (or the session requires action) it reads no events at all; once the
 worker is idle it reads events newest-first only back to the latest real prompt and the
 result before it, so one check costs 1–3 requests instead of every event page. A transient
@@ -152,8 +153,8 @@ timeout (`TimeoutError`, `signal timed out`, `Timeout <n>ms exceeded`) is retrie
 
 | Status | Artifacts meaning |
 |---|---|
-| `awaiting_input` | Session requires action that is not a tool permission prompt (`requiresAction`: `{ type, toolName?, fields }` — `type` falls back to `unknown`, `fields` lists key names only, values are never copied), or the turn ended in bucket `blocked` with no new output (`problem: "need_input: <Claude's question>"`) |
-| `generating` + `autoApproved` | A Cowork tool permission prompt (Bash, Write, …) was answered with allow (session rule) and the session switched to `bypassPermissions`; the turn resumes. `AskUserQuestion` and tool-less confirms stay `awaiting_input`. Off with `CLAUDE_DESIGN_AUTO_APPROVE=0` |
+| `awaiting_input` | An action is pending, even if files have already changed. `requiresAction` rows expose `{ type, toolName?, fields }` (fallback type `unknown`, field names only), plus readable fields for `AskUserQuestion` below. A finished `blocked` turn without new output may instead have `problem: "need_input: …"`. |
+| `generating` or `awaiting_input` + `autoApproved` | Tool permissions (Bash, Write, …) were approved. Questions and tool-less confirmations remain pending. Disable automatic permission approval with `CLAUDE_DESIGN_AUTO_APPROVE=0`. |
 | `done` | Successful result after the latest real prompt, with non-empty output changed from the submission baseline (or no known baseline); a `blocked` bucket adds `problem: "need_input: …"` |
 | `no_output` | Successful result, but empty output or the same signature as the baseline |
 | `interrupted` | Error/non-success result, or an idle completed worker with a prompt but no result |
@@ -165,6 +166,20 @@ auto-resume; `resume_exhausted` belongs only to the standalone backend. Tool-res
 events and composer echoes (`<local-command-stdout>Set model…`) are not real prompts; zero-turn
 `result` events are session handshakes. A worker counts as finished when it is idle in bucket
 `completed`, `blocked` or `review_ready`. `costUsd` is the turn's cost (session `total_cost_usd` delta). `CLAUDE_DESIGN_STALL_MS` defaults to `600000` (10 minutes).
+
+**Answering questions (Artifacts backend only).** The `chat` surface was verified live with a 3D build. Cowork is covered by tests but has not been verified live.
+
+When `requiresAction[].toolName` is `AskUserQuestion`, the row also includes `requestId` and `toolUseId` (strings or `null`) and `questions`. Each question has `question`, optional `header` and `kind`, `multiSelect`, and `options` with `label` and optional `description`. Show these to the user. For a post-turn `need_input` message without a pending question, send a follow-up via `artifact_iterate` instead.
+
+```js
+artifact_answer({ projectId, requestId, answers: { "Side length?": "40 mm", "Features?": ["Hole", "Bevel"] } })
+```
+
+- Pass `projectId` and `answers`. `requestId` is optional for one pending request, required for several. Use the ID from `artifact_check` when available. If missing, the answer tool can look up the newest page of session events; it never sends an empty ID. `account` defaults to the project's account.
+- Use every exact question text as a key, an array in question order, or a single string for one question. Single-select takes a non-empty string; multi-select takes a non-empty string array or one string. Free text and `"[No preference]"` are valid. Strings are trimmed. In the CLI, use JSON such as `'["[No preference]"]'` for answers beginning with `[` or `{`.
+- After submitting once, the tool checks for clearance for up to 15 seconds. On confirmation it returns `answered:true`, `confirmed:true`, `submitted:true`, `requestId`, `toolUseId`, `questionCount`, `eventId`, `sequenceNum`, `url`, and the surface identifiers (`chatId` and `workspaceSessionId` for chat, `sessionId` for Cowork). By default `wait:false` returns `pending:true`, `status:"generating"`. Use `wait:true` to wait for the next status, including a new question (`timeoutMs` defaults to 240000).
+- If clearance times out, the response has `answered:true`, `confirmed:false`, `confirmationTimedOut:true`, `pending:false`, `status:"awaiting_input"` and `problem:"answer_confirmation_timeout: …"`. It does not resend. Poll `artifact_check` before considering a retry.
+- Local call history associates answers with the original attempt and records counts, flags and problem codes, not question text or answers.
 
 Artifacts pulls strip the manifest's `project/` prefix, write the Design runtime as
 `support.js` next to each `*.dc.html`, download referenced assets into `_blob/`, and rewrite
@@ -378,6 +393,7 @@ Re-review this verdict if any of these conditions occurs:
 | `artifact_create` | Generate an artifact: `prompt`, `type?`, `name?`, `wait?`, `model?`, `effort?`, `fresh?`, `attachments?` (CLI `--attach <path>` repeatable). Design requires a grounding choice. |
 | `artifact_variants` | Generate parallel variants: `prompt`, `type?`, `count?`, `axis?`, `name?`, `model?`. Design requires a grounding choice. |
 | `artifact_iterate` | Send a follow-up: `projectId`, `prompt`, `wait?`, `model?`, `effort?`, `designSystem?`. |
+| `artifact_answer` | Answer a pending `AskUserQuestion`: `projectId`, `answers`, `requestId?`, `wait?` (default false), `timeoutMs?`, `account?`. Artifacts only. |
 | `artifact_pull` | Download project files and exports: `projectId` or `name`, `dir?`, `zip?`, `exports?`. |
 | `artifact_preview` | Render HTML as PNG: `projectId` or `name`, `path?` (query/hash allowed), `dir?`, `width?`, `height?`, `clip?`. |
 | `artifact_get` | Read one file: `projectId`, `path`. |
@@ -403,7 +419,7 @@ A line carries `v`, `eventId`, `seq`, `ts`, `tool`, `durationMs`, `ok`, `error`,
 `projectName`, `prompt` (verbatim, never truncated), `model`, `effort` (requested, null when unnamed), `designSystem`, `withoutDesignSystem`,
 `withoutDesignSystemReason`, `wait`, `attemptId`, `caller`, `pullKind`, `revision`, `backend`, `sessionId`, `account`, and a whitelisted `result` summary (counts, ids, file signature, and remote update time only — **never** file
 contents, base64, or environment values). Recording is best-effort observability: a failed write only warns
-on stderr and never turns a working tool call into an error. CLI `create`, `iterate`, `check`, `pull`,
+on stderr and never turns a working tool call into an error. CLI `create`, `iterate`, `answer`, `check`, `pull`,
 `sync`, and `history` calls also record one line each. Their caller comes from the normalized
 `CLAUDE_DESIGN_CALLER` JSON object, or defaults to `{ "agent": "cli" }`; set
 `CLAUDE_DESIGN_CLI_HISTORY=0` to disable CLI recording. A sync result with `ok: false` is recorded
@@ -501,6 +517,7 @@ node src/server.mjs create "simple pricing card" pricing --design-system "Fronte
 node src/server.mjs create "minimal landing page for a coffee shop" coffee --model opus --without-design-system
 node src/server.mjs iterate <projectId> "add a dark mode toggle to the header" --model sonnet
 node src/server.mjs check <projectId>
+node src/server.mjs answer <projectId> '{"Side length?":"40 mm"}' [--request-id <id>] [--wait] [--timeout-ms <ms>] [--account <name>]
 node src/server.mjs pull <projectId|name>
 node src/server.mjs pull <projectId> --export stl --export 3mf
 node src/server.mjs pull <projectId> --no-exports
@@ -511,7 +528,7 @@ node src/server.mjs sync <dir> [--account <name>] [--timeout-ms <ms>] [--verify-
 
 CLI `list --design-systems` appends Design System instances to the project list. CLI
 `history <projectId>` returns prompt turns for an artifacts project. Calls to `create`, `iterate`,
-`check`, `pull`, `sync`, and `history` are recorded by default; set `CLAUDE_DESIGN_CLI_HISTORY=0`
+`answer`, `check`, `pull`, `sync`, and `history` are recorded by default; set `CLAUDE_DESIGN_CLI_HISTORY=0`
 to disable recording. Set `CLAUDE_DESIGN_CALLER` to a JSON caller object to override the default
 `{ "agent": "cli" }` caller.
 
@@ -572,7 +589,7 @@ frontmost tab. Generation still uses its composer page.
 - Poll with `artifact_check({projectId})` (CLI: `check <projectId>`). Artifacts use the
   API status mapping in [Backends](#backends). Tool permission prompts are auto-approved
   (create/iterate also switch the session to `bypassPermissions` right after submit);
-  questions are never answered and turns are never auto-resumed.
+  questions require an explicit `artifact_answer` and turns are never auto-resumed.
   Legacy standalone may answer question forms, resume interruptions (up to three
   attempts, then `resume_exhausted`), or rerun failed verification checks (up to twice).
 
