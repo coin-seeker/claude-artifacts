@@ -227,12 +227,16 @@ test('answers use the indexed account', () => {
   assert.equal(resolveAccountFor(tool, args, { readIndex }), account);
 });
 
-for (const recovers of [true, false]) test(`a failed confirmation read never reports the sent answer as failed (recovers=${recovers})`, async () => {
+for (const recovers of [true, false]) for (const broken of ['error', 'empty body']) test(`a failed confirmation read (${broken}) never reports the sent answer as failed (recovers=${recovers})`, async () => {
   const f = fixture({ chat: true });
   const { ccrRequest } = f.deps;
   let failures = 0;
   f.deps.ccrRequest = async (scoped, path, method, body) => {
-    if (f.posts.length && method !== 'POST' && (!recovers || failures === 0)) { failures += 1; throw new Error('network'); }
+    if (f.posts.length && method !== 'POST' && (!recovers || failures === 0)) {
+      failures += 1;
+      if (broken === 'error') throw new Error('network');
+      return null;
+    }
     return ccrRequest(scoped, path, method, body);
   };
   const result = await answer(args, f.deps);

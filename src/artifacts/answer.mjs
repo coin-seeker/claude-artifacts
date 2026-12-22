@@ -120,15 +120,13 @@ async function confirmClearance(readSession, toolUseId, deps) {
   const deadline = deps.now() + deps.confirmTimeoutMs;
   while (deps.now() < deadline) {
     await deps.delay(Math.min(deps.confirmPollMs, deadline - deps.now()));
-    let state;
     try {
-      state = await readSession();
+      const state = await readSession();
+      if (!state.requires_action_details_list?.some((row) => row?.tool_use_id === toolUseId)) return true;
     } catch (error) {
       // The answer is already sent, so a failed read means "not confirmed yet", never "answer failed".
       deps.logEvent('artifacts.answer_confirm_read_failed', { error: error?.name ?? 'Error' });
-      continue;
     }
-    if (!state.requires_action_details_list?.some((row) => row?.tool_use_id === toolUseId)) return true;
   }
   return false;
 }
