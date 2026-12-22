@@ -97,7 +97,7 @@ test('Given a manifest, when pulling, then result keys and revision metadata mat
   const signed = manifest.files.filter((file) => file.path.startsWith('project/')).map((file) => `${file.path.slice(8)}:${file.sha256}`).sort().join('\n');
   assert.equal(result.signature, createHash('sha256').update(signed).digest('hex'));
   assert.equal(result.remoteUpdatedAt, manifest.updatedAt);
-  assert.deepEqual(Object.keys(result).sort(), ['project', 'backend', 'sessionId', 'dir', 'files', 'signature', 'remoteUpdatedAt'].sort());
+  assert.deepEqual(Object.keys(result).sort(), ['project', 'backend', 'sessionId', 'dir', 'files', 'signature', 'remoteUpdatedAt', 'exportedFiles', 'typeSlug', 'artifactType'].sort());
   assert.deepEqual(result.project, { ...design, type: 'PROJECT_TYPE_PROJECT' });
 });
 
@@ -113,7 +113,7 @@ test('Given zip output, when pulling, then packaging runs on the assembled tree 
   assert.deepEqual(result.files, [{ path: path.join(dir, 'Café.zip'), bytes: 7 }]);
   assert.equal(result.signature, null);
   assert.equal(result.dir, dir);
-  assert.deepEqual(Object.keys(result).sort(), ['project', 'backend', 'sessionId', 'dir', 'files', 'signature'].sort());
+  assert.deepEqual(Object.keys(result).sort(), ['project', 'backend', 'sessionId', 'dir', 'files', 'signature', 'exportedFiles', 'typeSlug', 'artifactType'].sort());
 });
 
 test('Given artifact assets, when previewing, then renderer dependencies expose stripped paths, siblings and absolute blobs', async (t) => {

@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STANDALONE_IMPL as IMPL } from '../src/tools.mjs';
+import { STANDALONE_ARTIFACTS_IMPL as IMPL } from '../src/tools.mjs';
 import { listDesignSystems } from '../src/list-systems.mjs';
 import { writeProjectTextFile } from '../src/project-file.mjs';
 import { dispatchDeps } from './support/dispatch-deps.mjs';
+
+test('type discovery explicitly rejects standalone without a session', async () => {
+  await assert.rejects(IMPL.artifact_types(), /not supported/);
+});
 
 test('Given injected read dependencies, when invoking eight tools, then only RPC page is used', async () => {
   const session = { page: {}, org: 'org' };
@@ -23,9 +27,9 @@ test('Given injected read dependencies, when invoking eight tools, then only RPC
     previewProject: async () => ({ image: '/tmp/preview.png' }),
   };
   const calls = [
-    ['design_list', {}], ['design_pull', { projectId: 'id' }], ['design_get', { projectId: 'id', path: 'index.html' }],
-    ['design_status', { projectId: 'id' }], ['design_edit', { projectId: 'id', path: 'index.html', edits: [] }],
-    ['design_delete', { projectId: 'id', confirm: true }], ['design_preview', { projectId: 'id' }],
+    ['artifact_list', {}], ['artifact_pull', { projectId: 'id' }], ['artifact_get', { projectId: 'id', path: 'index.html' }],
+    ['artifact_status', { projectId: 'id' }], ['artifact_edit', { projectId: 'id', path: 'index.html', edits: [] }],
+    ['artifact_delete', { projectId: 'id', confirm: true }], ['artifact_preview', { projectId: 'id' }],
   ];
   for (const [name, args] of calls) await IMPL[name](args, deps);
   await listDesignSystems({ ensureSession: deps.ensureSession, withRpcPage: deps.withRpcPage, callOmelette: async () => ({ items: [] }) });
@@ -54,7 +58,7 @@ test('Given composer calls, when creating and iterating, then operation page rem
     applyEffortToPage: async () => null,
     applyDesignSystem: async () => null,
   };
-  await IMPL.design_create({ prompt: 'hello', wait: false, withoutDesignSystem: true }, deps);
-  await IMPL.design_iterate({ projectId: 'id', prompt: 'hello', wait: false }, deps);
+  await IMPL.artifact_create({ prompt: 'hello', wait: false, withoutDesignSystem: true }, deps);
+  await IMPL.artifact_iterate({ projectId: 'id', prompt: 'hello', wait: false }, deps);
   assert.equal(pages, 2);
 });

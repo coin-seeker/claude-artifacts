@@ -6,7 +6,7 @@ function fixture(check) {
   const sent = [];
   const records = [];
   const deps = {
-    IMPL: { design_check: check },
+    IMPL: { artifact_check: check },
     resolveAccountFor: () => 'main',
     snapshotForToolCall: () => null,
     recordToolCall: (record) => records.push(record),
@@ -30,7 +30,7 @@ test('cancelling a pending check shortens the wait but still replies and records
     return { status: 'generating' };
   });
   const start = performance.now();
-  const pending = handle({ id: 7, method: 'tools/call', params: { name: 'design_check' } }, deps);
+  const pending = handle({ id: 7, method: 'tools/call', params: { name: 'artifact_check' } }, deps);
 
   // When
   await handle({ method: 'notifications/cancelled', params: { requestId: 7 } }, deps);
@@ -50,7 +50,7 @@ test('a normal check gets a live signal and replies once', async () => {
     observed = signal;
     return { status: 'done' };
   }); // Given
-  await handle({ id: 8, method: 'tools/call', params: { name: 'design_check' } }, deps); // When
+  await handle({ id: 8, method: 'tools/call', params: { name: 'artifact_check' } }, deps); // When
   assert.deepEqual(sent.map(({ id }) => id), [8]); // Then
   assert.equal(observed.aborted, false);
 });
@@ -61,8 +61,8 @@ test('cancelling an unknown request sends nothing', async () => {
   assert.deepEqual(sent, []); // Then
 });
 
-test('initialize advertises server version 0.25.2', async () => {
+test('initialize advertises claude-artifacts version 0.26.0', async () => {
   const { sent, deps } = fixture(); // Given
   await handle({ id: 1, method: 'initialize' }, deps); // When
-  assert.equal(sent[0].result.serverInfo.version, '0.25.2'); // Then
+  assert.deepEqual(sent[0].result.serverInfo, { name: 'claude-artifacts', version: '0.26.0' }); // Then
 });

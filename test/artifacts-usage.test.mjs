@@ -185,9 +185,9 @@ test('Given a 429 rejection today, when presenting, then the account is exhauste
   assert.deepEqual([main.publishes, main.remaining, main.limitHit], [1, 0, true]);
 });
 
-test('Given the tool registry, when listing, then design_usage is exposed for artifacts and rejected on standalone', async () => {
-  assert.equal(ARTIFACTS_IMPL.design_usage, artifactsUsage);
-  assert.ok(buildTools('artifacts').find((tool) => tool.name === 'design_usage')?.inputSchema.properties.refresh);
+test('Given the tool registry, when listing, then artifact_usage is exposed for artifacts and rejected on standalone', async () => {
+  assert.equal(ARTIFACTS_IMPL.artifact_usage, artifactsUsage);
+  assert.ok(buildTools('artifacts').find((tool) => tool.name === 'artifact_usage')?.inputSchema.properties.refresh);
   await assert.rejects(STANDALONE_IMPL.design_usage({}), /requires the artifacts backend/);
 });
 

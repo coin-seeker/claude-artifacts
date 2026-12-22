@@ -20,7 +20,7 @@ test('Given remote files, when pulling, then result signature reflects listed en
 
 test('Given signed pull, when recording history, then only whitelisted signature metadata survives', () => {
   const result = { projectId: 'id', signature: 'abc', remoteUpdatedAt: '2026-01-01T00:00:00Z', secret: 'do-not-record' };
-  const event = buildToolEvent({ tool: 'design_pull', args: { projectId: 'id' }, result });
+  const event = buildToolEvent({ tool: 'artifact_pull', args: { projectId: 'id' }, result });
   assert.equal(event.result.signature, 'abc');
   assert.equal(event.result.remoteUpdatedAt, result.remoteUpdatedAt);
   assert.equal(event.result.secret, undefined);

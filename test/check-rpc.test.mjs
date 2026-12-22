@@ -4,7 +4,7 @@ import * as rpc from '../src/check-rpc.mjs';
 import * as helpers from '../src/helpers.mjs';
 import * as check from '../src/check.mjs';
 import { readdir, readFile } from 'node:fs/promises';
-import { STANDALONE_IMPL as IMPL } from '../src/tools.mjs';
+import { STANDALONE_ARTIFACTS_IMPL as IMPL } from '../src/tools.mjs';
 import { dispatchDeps } from './support/dispatch-deps.mjs';
 
 test('Given question and interruption messages, when classifying UI need, then only unfinished assistant turns require it', () => {
@@ -67,7 +67,7 @@ function checkDeps(message, entries) {
 
 test('Given completed assistant output, when checking, then RPC returns done without UI', async () => {
   const { deps, counts } = checkDeps({ role: 'assistant', contentBlocks: [{ type: 'text' }] }, [{ path: 'index.html', type: 'file', version: '1' }]);
-  const result = await IMPL.design_check({ projectId: 'id' }, deps);
+  const result = await IMPL.artifact_check({ projectId: 'id' }, deps);
   assert.equal(result.status, 'done');
   assert.equal(result.checkPath, 'rpc');
   assert.deepEqual(counts(), { rpcCalls: 1, uiCalls: 0 });
@@ -76,7 +76,7 @@ test('Given completed assistant output, when checking, then RPC returns done wit
 test('Given a question or no output, when checking, then UI fallback executes once', async () => {
   for (const [message, files] of [[{ role: 'assistant', kind: 'question-record' }, [{ path: 'index.html', type: 'file' }]], [{ role: 'assistant' }, []]]) {
     const { deps, counts } = checkDeps(message, files);
-    const result = await IMPL.design_check({ projectId: 'id' }, deps);
+    const result = await IMPL.artifact_check({ projectId: 'id' }, deps);
     assert.equal(result.checkPath, 'ui');
     assert.deepEqual(counts(), { rpcCalls: 1, uiCalls: 1 });
   }
@@ -85,6 +85,6 @@ test('Given a question or no output, when checking, then UI fallback executes on
 test('Given held page, when checking, then held path skips RPC', async () => {
   const { deps, counts } = checkDeps({ role: 'assistant' }, []);
   deps.hasHeldProjectPage = () => true;
-  assert.equal((await IMPL.design_check({ projectId: 'id' }, deps)).checkPath, 'held');
+  assert.equal((await IMPL.artifact_check({ projectId: 'id' }, deps)).checkPath, 'held');
   assert.deepEqual(counts(), { rpcCalls: 0, uiCalls: 1 });
 });

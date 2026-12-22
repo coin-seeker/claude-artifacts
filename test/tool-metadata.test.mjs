@@ -6,23 +6,23 @@ import { SERVER_VERSION } from '../src/version.mjs';
 const TOOLS = buildTools('standalone');
 
 test('Given focus-free tools, when advertising them, then metadata names the no-visible-navigation contract', () => {
-  const names = ['design_list', 'design_pull', 'design_get', 'design_status', 'design_edit', 'design_delete', 'design_preview', 'design_system_list'];
+  const names = ['artifact_list', 'artifact_pull', 'artifact_get', 'artifact_status', 'artifact_edit', 'artifact_delete', 'artifact_preview', 'design_system_list'];
   assert.equal(TOOLS.filter((tool) => names.includes(tool.name)).length, names.length);
   for (const tool of TOOLS.filter((item) => names.includes(item.name))) assert.match(tool.description, /never opens, focuses, or navigates/);
-  assert.match(TOOLS.find((tool) => tool.name === 'design_check').description, /RPC-first/);
+  assert.match(TOOLS.find((tool) => tool.name === 'artifact_check').description, /RPC-first/);
 });
 
-test('package and server share the 0.25.2 release version', async () => {
+test('package and server share the 0.26.0 release version', async () => {
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   const server = await readFile(new URL('../src/server.mjs', import.meta.url), 'utf8');
   assert.equal(pkg.version, SERVER_VERSION);
-  assert.equal(SERVER_VERSION, '0.25.2');
+  assert.equal(SERVER_VERSION, '0.26.0');
   assert.match(server, /SERVER_VERSION/);
   assert.doesNotMatch(server, /'0\.24\.1'/);
 });
 
-test('only artifacts design_check advertises bounded wait and file selection', () => {
-  const properties = (backend) => buildTools(backend).find((tool) => tool.name === 'design_check').inputSchema.properties;
+test('only artifacts artifact_check advertises bounded wait and file selection', () => {
+  const properties = (backend) => buildTools(backend).find((tool) => tool.name === 'artifact_check').inputSchema.properties;
   const artifacts = properties('artifacts');
   const standalone = properties('standalone');
   assert.equal(artifacts.waitSec.type, 'integer');
@@ -50,12 +50,12 @@ test('Given standalone sync, when verifyOnly is requested, then it rejects befor
 test('Given account catalogs, when advertising status, then both backends expose design_accounts and login timeout', async () => {
   for (const backend of ['artifacts', 'standalone']) {
     const tools = buildTools(backend);
-    const tool = tools.find((item) => item.name === 'design_accounts');
+    const tool = tools.find((item) => item.name === 'artifact_accounts');
     assert.equal(tool.inputSchema.properties.account.type, 'string');
     assert.equal(tool.inputSchema.properties.refresh.type, 'boolean');
     assert.equal(tool.inputSchema.properties.includeUsage.type, 'boolean');
     assert.equal(tool.inputSchema.properties.model.type, 'string');
-    assert.equal(tools.find((item) => item.name === 'design_login').inputSchema.properties.timeoutSec.type, 'integer');
+    assert.equal(tools.find((item) => item.name === 'artifact_login').inputSchema.properties.timeoutSec.type, 'integer');
   }
   await assert.rejects(STANDALONE_IMPL.design_accounts({}), /design_accounts requires the artifacts backend/);
 });

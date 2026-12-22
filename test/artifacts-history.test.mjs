@@ -90,8 +90,8 @@ test('Given standalone backend, when calling history, then artifacts-only suppor
 });
 
 test('Given tool discovery, when exposing history, then required projectId and implementations are available', () => {
-  const tool = buildTools('artifacts').find((item) => item.name === 'design_history');
+  const tool = buildTools('artifacts').find((item) => item.name === 'artifact_history');
   assert.deepEqual(tool.inputSchema.required, ['projectId']);
   assert.equal(tool.inputSchema.properties.account.type, 'string');
-  assert.equal(ARTIFACTS_IMPL.design_history, artifactsHistory);
+  assert.equal(ARTIFACTS_IMPL.artifact_history, artifactsHistory);
 });

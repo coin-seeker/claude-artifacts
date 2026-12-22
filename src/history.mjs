@@ -1,10 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { expandHome, sanitizeRelPath } from './helpers.mjs';
+import { expandHome } from './helpers.mjs';
 import { designBackend } from './backend.mjs';
-import { text, flag, firstText } from './history-values.mjs';
+import { text, flag, firstText, manifestDigests, aggregateHash, hasViewableExport } from './history-values.mjs';
 import { currentAccount } from './accounts.mjs';
 
 export const HISTORY_SCHEMA_VERSION = 1;
@@ -17,8 +17,8 @@ const STAGING_PREFIX = '.staging-';
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 const CALLER_KEYS = ['directory', 'sessionID', 'agent', 'project'];
-const SUBMIT_TOOLS = new Set(['design_create', 'design_iterate']);
-const FOLLOW_UP_TOOLS = new Set(['design_check', 'design_pull']);
+const SUBMIT_TOOLS = new Set(['artifact_create', 'artifact_iterate', 'design_create', 'design_iterate']);
+const FOLLOW_UP_TOOLS = new Set(['artifact_check', 'artifact_pull', 'design_check', 'design_pull']);
 
 // projectId -> attemptId of the newest create/iterate submission in THIS process, so a later
 // design_check/design_pull can be joined back to the prompt that started the generation.
@@ -85,7 +85,7 @@ function summarizeResult(result) {
   if (Array.isArray(result.files)) summary.files = result.files.length;
   else if (Number.isInteger(result.fileCount)) summary.files = result.fileCount; // design_check includeFiles:false
   if (Array.isArray(result.errors)) summary.errors = result.errors.length;
-  for (const key of ['signature', 'remoteUpdatedAt']) if (typeof result[key] === 'string') summary[key] = result[key];
+  for (const key of ['signature', 'remoteUpdatedAt', 'artifactType', 'typeSlug']) if (typeof result[key] === 'string') summary[key] = result[key];
   const url = text(result.url);
   if (url !== null) summary.url = url;
   const dir = text(result.dir);
@@ -109,7 +109,7 @@ function variantFailureNote(result) {
 
 // Snapshot eligibility downstream keys off this field alone; zip wins when both zip and dir are set.
 function pullKindOf(tool, args) {
-  if (tool !== 'design_pull') return null;
+  if (tool !== 'artifact_pull' && tool !== 'design_pull') return null;
   if (args.zip === true) return 'zip';
   return text(args.dir) === null ? 'default' : 'custom-dir';
 }
@@ -141,6 +141,8 @@ export function buildToolEvent({ tool, args, caller = null, result = null, error
     ok,
     error: ok ? variantFailureNote(result) : errorText(error ?? (syncRefused ? result.error : null)),
     projectId,
+    artifactType: ok ? firstText(result?.artifactType, result?.variants?.find((item) => item?.artifactType)?.artifactType) : null,
+    typeSlug: ok ? firstText(result?.typeSlug, result?.variants?.find((item) => item?.typeSlug)?.typeSlug) : null,
     projects: variantProjects(result),
     projectName: firstText(safeArgs.name, result?.name, result?.project?.name, result?.systemName),
     prompt: text(safeArgs.prompt),
@@ -207,25 +209,6 @@ function revisionProjectKey(projectId) {
   return key !== null && /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(key) ? key : null;
 }
 
-// Manifest entries only: reading the pulled tree instead would snapshot files this pull never wrote.
-function manifestDigests(dir, files) {
-  const byPath = new Map();
-  for (const file of files) {
-    const rel = sanitizeRelPath(file?.path, dir); // rejects absolute paths and ../ escapes
-    if (byPath.has(rel)) continue;
-    const bytes = readFileSync(path.join(dir, rel));
-    byPath.set(rel, { path: rel, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), body: bytes });
-  }
-  return [...byPath.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-}
-
-// One hash over every (path, sha256) pair: equal aggregates mean every file matched.
-function aggregateHash(entries) {
-  const digest = createHash('sha256');
-  for (const entry of entries) digest.update(`${entry.path}\0${entry.sha256}\n`);
-  return digest.digest('hex');
-}
-
 // Only the newest revision is compared; an unreadable one falls back to "snapshot anyway"
 // so a half-written directory can never suppress a good snapshot.
 function previousMeta(projectRoot) {
@@ -246,7 +229,7 @@ function previousMeta(projectRoot) {
 // `<CLAUDE_DESIGN_DIR>/.revisions/<projectId>/<revisionId>/`, which is a sibling of the pulled
 // tree so a snapshot can never recurse into itself. Returns the revisionId, or null when the
 // content is unchanged or the snapshot failed - the pull result is never affected either way.
-export function snapshotRevision({ projectId, dir, files = [], errors = [] } = {}) {
+export function snapshotRevision({ projectId, dir, files = [], hashFiles, hashUpdatedAt, extraFiles = [], errors = [] } = {}) {
   const projectKey = revisionProjectKey(projectId);
   const pulledDir = text(dir);
   if (projectKey === null || pulledDir === null) return null;
@@ -256,14 +239,16 @@ export function snapshotRevision({ projectId, dir, files = [], errors = [] } = {
   const staging = path.join(projectRoot, `${STAGING_PREFIX}${revisionId}`);
   try {
     const entries = manifestDigests(source, Array.isArray(files) ? files : []);
-    const hash = aggregateHash(entries);
+    const extras = manifestDigests(source, extraFiles);
+    const hash = aggregateHash(hashFiles ? manifestDigests(source, hashFiles) : entries, hashUpdatedAt);
     const incomplete = (Array.isArray(errors) ? errors.length : 0) > 0;
     const previous = previousMeta(projectRoot);
     // Completeness is part of the identity: an incomplete -> complete flip over identical bytes
     // must still mint a revision, otherwise latest_complete_revision stays empty forever.
-    if (previous && previous.hash === hash && previous.incomplete === incomplete) return null;
+    const gainedPreview = hasViewableExport(extras) && !hasViewableExport(previous?.exportedFiles);
+    if (previous && previous.hash === hash && previous.incomplete === incomplete && !gainedPreview) return null;
     mkdirSync(staging, { recursive: true, mode: DIR_MODE });
-    for (const entry of entries) {
+    for (const entry of [...entries, ...extras]) {
       const target = path.join(staging, entry.path);
       mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, entry.body);
@@ -278,6 +263,7 @@ export function snapshotRevision({ projectId, dir, files = [], errors = [] } = {
       incomplete,
       errorCount: Array.isArray(errors) ? errors.length : 0,
       files: entries.map((entry) => ({ path: entry.path, bytes: entry.bytes, sha256: entry.sha256 })),
+      exportedFiles: extras.map(({ path, bytes, sha256 }) => ({ path, bytes, sha256, format: extraFiles.find((file) => file.path === path)?.format })),
     };
     writeFileSync(path.join(staging, REVISION_META_NAME), `${JSON.stringify(meta, null, 2)}\n`);
     renameSync(staging, path.join(projectRoot, revisionId)); // atomic: readers only ever see a finished revision
@@ -296,15 +282,20 @@ export function snapshotRevision({ projectId, dir, files = [], errors = [] } = {
 // Snapshot eligibility rides on pullKind alone: zip writes an archive and custom-dir writes
 // outside the artifacts root, so neither can be served as a revision.
 export function snapshotForToolCall({ tool, args, result, error = null } = {}) {
-  if (tool !== 'design_pull' || error || !isPlainObject(result)) return null;
+  if (error || !isPlainObject(result)) return null;
   const safeArgs = isPlainObject(args) ? args : {};
   if (pullKindOf(tool, safeArgs) !== 'default') return null;
+  const live = !result.files?.length && ['doc', 'sheet'].includes(result.artifactType);
+  const extraFiles = result.exportedFiles ?? [];
+  const hashFiles = live ? extraFiles.filter((file) => file.format === (result.artifactType === 'doc' ? 'md' : 'csv')) : undefined;
   return snapshotRevision({
     // Same precedence as buildToolEvent: the directory name must match the event's projectId
     // or the viewer cannot find the revisions of the project it is showing.
     projectId: firstText(safeArgs.projectId, result.projectId, result.project?.projectId),
     dir: result.dir,
     files: result.files,
+    extraFiles, hashFiles,
+    hashUpdatedAt: live && (!hashFiles.length || result.artifactType === 'sheet') ? result.remoteUpdatedAt : undefined,
     errors: result.errors,
   });
 }

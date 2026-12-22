@@ -42,7 +42,7 @@ for (const type of ['3d', 'slides', 'doc', 'sheet', 'data', 'whiteboard']) {
   });
 }
 
-for (const name of ['design_create', 'design_variants']) test(`${name} still requires a grounding choice before opening a page`, async () => {
+for (const name of ['design_create', 'design_variants', 'artifact_create', 'artifact_variants']) test(`${name} still requires a grounding choice before opening a page`, async () => {
   const deps = { ensureSession: () => assert.fail('opened session') };
   await assert.rejects(IMPL[name]({ account: 'main', prompt: 'test' }, deps), /designSystem is required/);
 });

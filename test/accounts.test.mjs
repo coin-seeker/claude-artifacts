@@ -127,7 +127,7 @@ test('Given sub history context, when building an event, then account is between
   assert.deepEqual(Object.keys(event).slice(-5), ['revision', 'backend', 'sessionId', 'account', 'result']);
 });
 
-for (const name of ['design_create', 'design_iterate', 'design_preview', 'design_variants', 'design_pull', 'design_check']) {
+for (const name of ['artifact_create', 'artifact_iterate', 'artifact_preview', 'artifact_variants', 'artifact_pull', 'artifact_check']) {
   test(`Given sub dispatch, when ${name} returns, then its strict result has no added keys`, async (t) => {
     env(t, 'CLAUDE_DESIGN_BACKEND', 'artifacts');
     const prior = ARTIFACTS_IMPL[name]; t.after(() => { ARTIFACTS_IMPL[name] = prior; });
@@ -141,9 +141,9 @@ for (const name of ['design_create', 'design_iterate', 'design_preview', 'design
 
 test('Given indexed sub project, when dispatching without account, then the shared resolver selects sub', async (t) => {
   env(t, 'CLAUDE_DESIGN_BACKEND', 'artifacts');
-  const prior = ARTIFACTS_IMPL.design_get; t.after(() => { ARTIFACTS_IMPL.design_get = prior; });
-  ARTIFACTS_IMPL.design_get = async () => currentAccount(); // Given
-  const result = await IMPL.design_get({ projectId: 'id' }, { readIndex: () => ({ byArtifact: { id: { account: 'sub' } } }) }); // When
+  const prior = ARTIFACTS_IMPL.artifact_get; t.after(() => { ARTIFACTS_IMPL.artifact_get = prior; });
+  ARTIFACTS_IMPL.artifact_get = async () => currentAccount(); // Given
+  const result = await IMPL.artifact_get({ projectId: 'id' }, { readIndex: () => ({ byArtifact: { id: { account: 'sub' } } }) }); // When
   assert.equal(result, 'sub'); // Then
 });
 
@@ -155,7 +155,7 @@ test('Given standalone sub, when dispatching, then rejection happens before any 
 test('Given both backend catalogs, when advertising tools, then every optional account is an open string', () => {
   for (const backend of ['artifacts', 'standalone']) { // Given
     const tools = buildTools(backend); // When
-    assert.equal(tools.length, 17); // Then
+    assert.equal(tools.length, 18); // Then
     for (const tool of tools) {
       assert.equal(tool.inputSchema.properties.account.type, 'string');
       assert.equal(tool.inputSchema.properties.account.enum, undefined);

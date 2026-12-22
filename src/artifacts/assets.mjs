@@ -5,6 +5,7 @@ import { createPool } from '../variants.mjs';
 import { frameFileUrl } from './api.mjs';
 import { fetchFileBytes, projectFiles, resolveFilePath } from './manifest.mjs';
 
+// Allowlist only: never decode CAD, model, office or PDF assets when rewriting blob references.
 const TEXT_FILE = /\.(?:html?|css|js|mjs|jsx|json|svg)$/i;
 const BLOB_REFERENCE = /\/_blob\/([A-Za-z0-9_-]+)/g;
 

@@ -192,11 +192,11 @@ export async function artifactsIterate(args = {}, overrides = {}) {
       try {
         if (target.workspaceSessionId) state = await deps.ccrRequest(scoped, `/v1/code/sessions/${encodeURIComponent(target.workspaceSessionId)}`);
       } catch { /* Fall back to terminal chat messages if the backing session is unavailable. */ }
-      if (!chatIdle(await deps.readChatMessages(scoped, target.chatId, deps), state)) throw new Error(`a turn is still running on ${projectId}; poll design_check first`);
+      if (!chatIdle(await deps.readChatMessages(scoped, target.chatId, deps), state)) throw new Error(`a turn is still running on ${projectId}; poll artifact_check first`);
       return target;
     }
     const state = await deps.ccrRequest(scoped, `/v1/code/sessions/${encodeURIComponent(target.sessionId)}`);
-    if (state.worker_status !== 'idle') throw new Error(`a turn is still running on ${projectId}; poll design_check first`);
+    if (state.worker_status !== 'idle') throw new Error(`a turn is still running on ${projectId}; poll artifact_check first`);
     return target;
   });
   const { sessionId } = entry;

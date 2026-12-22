@@ -137,7 +137,7 @@ test('Given no DS flag, when listing, then no instance request is made', async (
 test('Given CLI DS flag, when parsing, then the tool opt-in is exposed in CLI and MCP schema', () => {
   const parsed = parseListFlags(['--design-systems', '--limit', '5']);
   assert.deepEqual(parsed.flags, { includeDesignSystems: true, limit: '5' });
-  assert.equal(buildTools('artifacts').find((tool) => tool.name === 'design_list').inputSchema.properties.includeDesignSystems.type, 'boolean');
+  assert.equal(buildTools('artifacts').find((tool) => tool.name === 'artifact_list').inputSchema.properties.includeDesignSystems.type, 'boolean');
 });
 
 test('Given frame view times, when listing, then Design-only items have ISO max viewedAt and Cowork links', async () => {

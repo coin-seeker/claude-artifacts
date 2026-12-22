@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { checkDesign } from '../src/check.mjs';
-import { STANDALONE_IMPL as IMPL } from '../src/tools.mjs';
+import { STANDALONE_ARTIFACTS_IMPL as IMPL } from '../src/tools.mjs';
 import { projectEffort, rememberProjectEffort } from '../src/model.mjs';
 import { tryAnswerQuestions } from '../src/turn.mjs';
 import { dispatchDeps } from './support/dispatch-deps.mjs';
@@ -58,7 +58,7 @@ test('Given the effort cannot be set, when answering the form, then Continue is 
   assert.deepEqual(log, []);
 });
 
-test('Given an interrupted turn, when design_check resumes it, then the effort is applied before Resume', async () => {
+test('Given an interrupted turn, when artifact_check resumes it, then the effort is applied before Resume', async () => {
   const log = [];
   const page = fakePage(log);
   rememberProjectEffort('p-resume', 'max');
@@ -85,8 +85,8 @@ test('Given no explicit effort, when creating and iterating, then the default ex
     applyEffortToPage: async (_page, effort, options) => { applied.push([effort, options.required]); return effort; },
     applyDesignSystem: async () => null,
   };
-  const created = await IMPL.design_create({ prompt: 'hello', wait: false, withoutDesignSystem: true }, deps);
-  await IMPL.design_iterate({ projectId: 'p-iter', prompt: 'again', wait: false }, deps);
+  const created = await IMPL.artifact_create({ prompt: 'hello', wait: false, withoutDesignSystem: true }, deps);
+  await IMPL.artifact_iterate({ projectId: 'p-iter', prompt: 'again', wait: false }, deps);
   assert.equal(created.effort, 'extra');
   assert.deepEqual(applied, [['extra', true], ['extra', true]]);
   assert.equal(projectEffort('p-default'), 'extra');

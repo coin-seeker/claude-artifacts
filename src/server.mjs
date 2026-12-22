@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { runCliCommand } from './cli-run.mjs';
 import { recordToolCall, snapshotForToolCall, splitCallerArgs } from './history.mjs';
-import { IMPL, TOOLS } from './tools.mjs';
+import { IMPL, TOOLS, canonicalTool, toolArgs } from './tools.mjs';
 import { SERVER_VERSION } from './version.mjs';
 import { resolveAccountFor } from './account-routing.mjs';
 import { listAccounts, withAccount } from './accounts.mjs';
@@ -23,7 +23,7 @@ export async function handle(message, overrides = {}) {
     deps.send({ jsonrpc: '2.0', id, result: {
       protocolVersion: '2024-11-05',
       capabilities: { tools: {} },
-      serverInfo: { name: 'claude.design-mcp', version: SERVER_VERSION },
+      serverInfo: { name: 'claude-artifacts', version: SERVER_VERSION },
     } });
     return;
   }
@@ -42,9 +42,10 @@ export async function handle(message, overrides = {}) {
     return;
   }
   if (method === 'tools/call') {
-    const fn = deps.IMPL[params?.name];
+    const name = canonicalTool(params?.name);
+    const fn = Object.hasOwn(deps.IMPL, name) && deps.IMPL[name];
     if (!fn) {
-      send({ jsonrpc: '2.0', id, error: { code: -32601, message: `unknown tool ${params?.name}` } });
+      deps.send({ jsonrpc: '2.0', id, error: { code: -32601, message: `unknown tool ${params?.name}` } });
       return;
     }
     const { caller, rest } = splitCallerArgs(params?.arguments ?? {});
@@ -54,8 +55,8 @@ export async function handle(message, overrides = {}) {
     const controller = new AbortController();
     if (id !== undefined) inflight.set(id, controller);
     try {
-      account = deps.resolveAccountFor(params.name, rest);
-      const result = await fn(rest, { signal: controller.signal });
+      account = deps.resolveAccountFor(name, rest);
+      const result = await fn(toolArgs(params.name, rest), { signal: controller.signal });
       account = result?.account ?? account;
       outcome = { result, text: JSON.stringify(result, null, 2) };
     } catch (error) {
@@ -70,7 +71,7 @@ export async function handle(message, overrides = {}) {
     // Exactly one history line per dispatch, success or failure; recordToolCall never throws.
     deps.recordToolCall({ tool: params.name, args: rest, caller, result: outcome.result, error: outcome.error, durationMs, revision, account });
     if (outcome.error) deps.send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `error: ${outcome.error.message}` }], isError: true } });
-    else deps.send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: params.name === 'design_pull' ? JSON.stringify({ ...outcome.result, revision }, null, 2) : outcome.text }] } });
+    else deps.send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: name === 'artifact_pull' ? JSON.stringify({ ...outcome.result, revision }, null, 2) : outcome.text }] } });
     return;
   }
   if (id !== undefined) send({ jsonrpc: '2.0', id, error: { code: -32601, message: `unknown method ${method}` } });
@@ -127,7 +128,7 @@ function runMcp() {
   // MCP server only: close each account's session Chrome after an idle period (0 disables).
   const idleMs = idleCloseMs();
   if (idleMs > 0) startIdleClose({ close: (account) => withAccount(account, () => closeIdleChrome()), accounts: listAccounts(), ms: idleMs });
-  process.stderr.write('claude.design-mcp ready (stdio)\n');
+  process.stderr.write('claude-artifacts ready (stdio)\n');
 }
 
 async function runCli(argv) {

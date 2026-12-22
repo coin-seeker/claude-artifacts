@@ -1,0 +1,162 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { tmpdir } from 'node:os';
+import { runInNewContext } from 'node:vm';
+import { exportCaptureHook, exportFormats } from '../src/artifacts/export.mjs';
+import { pullArtifact } from '../src/artifacts/pull.mjs';
+import { snapshotForToolCall, buildToolEvent } from '../src/history.mjs';
+import { rewriteArtifactBlobs } from '../src/artifacts/assets.mjs';
+
+function fixture(t, artifactType, { useDom = false } = {}) {
+  const root = mkdtempSync(path.join(tmpdir(), 'artifact-export-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const calls = [], bytes = {};
+  const session = { page: { goto: () => assert.fail('RPC navigation') } };
+  const page = { addInitScript: async (fn) => { assert.equal(fn, exportCaptureHook); calls.push('hook'); },
+    goto: async (url) => calls.push(url), keyboard: { press: async (key) => calls.push(key) }, evaluate: async () => false };
+  const design = { projectId: 'id', name: 'sample', artifactType, typeSlug: 'slug' };
+  const files = ['doc', 'sheet'].includes(artifactType) ? [] : [{ path: 'project/design.json', sha256: 'hash' }];
+  const manifest = { files, updatedAt: '2026-12-22T00:00:00Z' };
+  const deps = { session, writeThumbnail: async () => null, getManifest: async () => manifest, fetchFileBytes: async () => Buffer.from('{}'),
+    withOperationPage: async (target, fn) => { assert.equal(target, session); calls.push('page'); return fn(page); },
+    captureFormat: async (_, format) => {
+      calls.push(format);
+      if (bytes[format] instanceof Error) throw bytes[format];
+      return { name: `../../item.${format}`, b64: Buffer.from(bytes[format] ?? format).toString('base64') };
+    } };
+  if (useDom) delete deps.captureFormat;
+  const pull = (options) => pullArtifact(session, design, root, { ...deps, ...options });
+  const snapshot = (result, tool = 'artifact_pull') => snapshotForToolCall({ tool, args: {}, result });
+  const read = (id, rel) => readFileSync(path.join(root, '.revisions', 'id', id, rel), 'utf8');
+  return { calls, bytes, manifest, pull, snapshot, read, page };
+}
+
+test('one operation page captures 3D exports in order and 3MF/STEP churn does not mint revisions', async (t) => {
+  const f = fixture(t, '3d');
+  const first = await f.pull();
+  assert.deepEqual(f.calls, ['page', 'hook', 'https://claude.ai/code/artifact/id', 'stl', '3mf', 'step']);
+  assert.deepEqual(first.files, [{ path: 'design.json', bytes: 2 }]);
+  assert.deepEqual(first.exportedFiles[0], { path: 'exports/item.stl', bytes: 3, format: 'stl' });
+  const revision = f.snapshot(first, 'design_pull');
+  assert.equal(f.read(revision, 'exports/item.stl'), 'stl');
+  assert.equal(f.read(revision, 'design.json'), '{}');
+  assert.equal(JSON.parse(f.read(revision, '.meta.json')).exportedFiles.length, 3);
+  Object.assign(f.bytes, { '3mf': 'changed', step: 'new' });
+  assert.equal(f.snapshot(await f.pull()), null);
+});
+
+test('a failed format is isolated, and gaining a first viewable export mints a revision', async (t) => {
+  const f = fixture(t, '3d');
+  f.bytes.stl = new Error('failed');
+  const result = await f.pull({ exports: ['stl', 'step'] });
+  assert.deepEqual(result.exportErrors, [{ format: 'stl', error: 'failed' }]);
+  assert.equal(result.errors, undefined);
+  assert.equal(result.exportedFiles[0].format, 'step');
+  assert.equal(JSON.parse(f.read(f.snapshot(result), '.meta.json')).incomplete, false);
+  delete f.bytes.stl;
+  assert.ok(f.snapshot(await f.pull()));
+});
+
+for (const [key, text, binary] of [['doc', 'md', 'docx'], ['sheet', 'csv', 'xlsx']]) {
+  test(`${key} revisions only change with deterministic text, not ${binary}`, async (t) => {
+    const f = fixture(t, key);
+    f.bytes[text] = '\uFEFFfirst';
+    const first = await f.pull();
+    assert.deepEqual(first.files, []);
+    const revision = f.snapshot(first);
+    assert.equal(f.read(revision, `exports/item.${text}`), '\uFEFFfirst');
+    assert.equal(f.read(revision, `exports/item.${binary}`), binary);
+    f.bytes[binary] = 'timestamp';
+    assert.equal(f.snapshot(await f.pull()), null);
+    f.bytes[text] = 'changed';
+    const next = await f.pull();
+    assert.notEqual(next.signature, first.signature);
+    assert.ok(f.snapshot(next));
+  });
+  test(`${key} uses updatedAt for deduplication when exports are disabled`, async (t) => {
+    const f = fixture(t, key);
+    const pull = () => f.pull({ exports: false });
+    assert.ok(f.snapshot(await pull()));
+    assert.equal(f.snapshot(await pull()), null);
+    f.manifest.updatedAt = '2026-12-22T00:00:01Z';
+    assert.ok(f.snapshot(await pull()));
+    assert.deepEqual(f.calls, []);
+  });
+}
+
+test('slides hashes exclude both binary exports', async (t) => {
+  const f = fixture(t, 'slides');
+  assert.ok(f.snapshot(await f.pull()));
+  Object.assign(f.bytes, { pptx: 'changed', pdf: 'new' });
+  assert.equal(f.snapshot(await f.pull()), null);
+});
+
+test('per-format timeout does not block the next format; total cap stops the whole operation', async (t) => {
+  const f = fixture(t, '3d');
+  const captureFormat = async (_, format) => format === 'stl' ? new Promise(() => {}) : { name: 'x.step', b64: 'eA==' };
+  const result = await f.pull({ captureFormat, exports: ['stl', 'step'], formatTimeoutMs: 10 });
+  assert.match(result.exportErrors[0].error, /timed out/);
+  assert.ok(f.calls.includes('Escape'));
+  assert.equal(result.exportedFiles[0].format, 'step');
+  const capped = await f.pull({ captureFormat, totalTimeoutMs: 10 });
+  assert.deepEqual(capped.exportErrors.map((item) => item.format), ['stl', '3mf', 'step']);
+});
+
+test('the hook captures only download anchors and preserves normal navigation', () => {
+  let clicks = 0;
+  class Anchor { click() { clicks++; } }
+  const context = { URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }, HTMLAnchorElement: Anchor, window: {} };
+  runInNewContext(`(${exportCaptureHook})()`, context);
+  const blob = new Blob(['model']);
+  const a = Object.assign(new Anchor(), { href: context.URL.createObjectURL(blob) });
+  a.click();
+  a.download = 'model.stl';
+  a.click();
+  assert.equal(clicks, 1);
+  assert.equal(context.window.__artifactExports[0].blob, blob);
+});
+
+test('DOM export uses Korean controls, a nested font picker and the iframe download dialog on one page', async (t) => {
+  const f = fixture(t, 'slides', { useDom: true });
+  const clicks = [];
+  const queue = [];
+  const element = (label) => ({ innerText: `\uE100${label}`, getClientRects: () => [1], getAttribute: () => null, click() {
+    clicks.push(label);
+    const format = { '기본 글꼴': 'pptx', '다운로드': 'pdf' }[label];
+    if (format) queue.push({ name: `item.${format}`, blob: new Blob([format]) });
+  } });
+  const main = { querySelectorAll: () => ['공유', '내보내기', 'PowerPoint', '기본 글꼴', 'PDF'].map(element) };
+  const dialog = { ...element('dialog'), querySelectorAll: () => [element('다운로드')] };
+  const frame = (document, captures) => ({ evaluate: async (fn, arg) => runInNewContext(`(${fn})(arg)`, {
+    document, window: { __artifactExports: captures }, arg, btoa,
+  }) });
+  Object.assign(f.page, frame(main, []));
+  const child = frame({ querySelectorAll: () => clicks.at(-1) === 'PDF' ? [dialog] : [] }, queue);
+  f.page.frames = () => [f.page, child];
+  f.page.mainFrame = () => f.page;
+  const result = await f.pull({ formatTimeoutMs: 1500 });
+  assert.deepEqual(result.exportedFiles.map((item) => item.format), ['pptx', 'pdf']);
+  assert.deepEqual(clicks, ['공유', '내보내기', 'PowerPoint', '기본 글꼴', '공유', '내보내기', 'PDF', '다운로드']);
+});
+
+test('binary assets remain byte-identical even with apparent blob references', () => {
+  const bytes = Buffer.from('\xff/_blob/id', 'latin1');
+  for (const suffix of ['glb', 'gltf', 'stl', '3mf', 'obj', 'step', 'stp', 'bin', 'pptx', 'docx', 'xlsx', 'pdf']) {
+    assert.equal(rewriteArtifactBlobs(`part.${suffix}`, { bytes }, new Set(['_blob/id'])), bytes);
+  }
+  for (const type of ['design', 'design-system', 'other']) assert.deepEqual(exportFormats(type), []);
+});
+
+test('canonical and legacy events share generation attempts and expose type metadata', () => {
+  const result = { projectId: 'part', artifactType: '3d', typeSlug: 'cad' };
+  const created = buildToolEvent({ tool: 'artifact_create', result });
+  assert.ok(created.attemptId);
+  for (const tool of ['design_check', 'artifact_check', 'design_pull', 'artifact_pull']) {
+    const event = buildToolEvent({ tool, result });
+    assert.equal(event.attemptId, created.attemptId);
+    assert.equal(event.tool, tool);
+    for (const value of [event, event.result]) assert.deepEqual([value.artifactType, value.typeSlug], ['3d', 'cad']);
+  }
+});

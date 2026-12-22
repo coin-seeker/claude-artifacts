@@ -11,6 +11,7 @@ const GENERATE_FLAGS = {
 // picker is gone by the time iterate runs, so iterate must keep rejecting the flag as unknown.
 const CREATE_FLAGS = {
   ...GENERATE_FLAGS,
+  '--type': { key: 'type' },
   '--without-design-system': { key: 'withoutDesignSystem', value: true },
   '--attach': { key: 'attachments', multiple: true },
 };
@@ -21,7 +22,16 @@ const SYNC_FLAGS = {
   '--account': { key: 'account' },
 };
 
-const LIST_FLAGS = { '--details': { key: 'details', value: true }, '--limit': { key: 'limit' }, '--design-systems': { key: 'includeDesignSystems', value: true } };
+const LIST_FLAGS = { '--type': { key: 'type' }, '--details': { key: 'details', value: true }, '--limit': { key: 'limit' }, '--design-systems': { key: 'includeDesignSystems', value: true } };
+
+export function parsePullFlags(args) {
+  const { positional, flags } = parseFlags(args, {
+    '--zip': { key: 'zip', value: true }, '--no-exports': { key: 'skip', value: true }, '--export': { key: 'formats', multiple: true },
+  });
+  if (flags.skip && flags.formats) throw new Error('Choose --no-exports or --export, not both');
+  const formats = flags.skip ? false : flags.formats;
+  return { positional, flags: { zip: Boolean(flags.zip), ...(formats === undefined ? {} : { exports: formats }) } };
+}
 
 export function parseFlags(args, definitions) {
   const positional = [];

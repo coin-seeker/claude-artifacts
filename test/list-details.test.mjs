@@ -29,7 +29,7 @@ test('Given fifty projects including design systems, when enriching, then concur
 
 test('Given list details flag, when parsing CLI and schema, then both expose boolean details', () => {
   assert.deepEqual(cli.parseListFlags(['--details']), { positional: [], flags: { details: true } });
-  assert.equal(TOOLS.find((tool) => tool.name === 'design_list').inputSchema.properties.details.type, 'boolean');
+  assert.equal(TOOLS.find((tool) => tool.name === 'artifact_list').inputSchema.properties.details.type, 'boolean');
 });
 
 test('Given an only list, when enriching, then ListFiles runs just for those project ids', async () => {
@@ -42,8 +42,8 @@ test('Given an only list, when enriching, then ListFiles runs just for those pro
   assert.equal(enriched[2].fileCount, undefined);
 });
 
-test('Given design_list with limit and detailsFor, when called, then one ListProjects page, cache untouched, details only for requested', async () => {
-  const { STANDALONE_IMPL: IMPL } = await import('../src/tools.mjs');
+test('Given artifact_list with limit and detailsFor, when called, then one ListProjects page, cache untouched, details only for requested', async () => {
+  const { STANDALONE_ARTIFACTS_IMPL: IMPL } = await import('../src/tools.mjs');
   let listProjectsCalls = 0;
   const omelette = async (_page, method, body) => {
     assert.equal(method, 'ListProjects');
@@ -53,7 +53,7 @@ test('Given design_list with limit and detailsFor, when called, then one ListPro
   };
   const session = { page: {}, org: 'org', projects: [{ projectId: 'cached' }] };
   const listedFiles = [];
-  const result = await IMPL.design_list({ limit: 20, details: true, detailsFor: ['id-3'] }, {
+  const result = await IMPL.artifact_list({ limit: 20, details: true, detailsFor: ['id-3'] }, {
     ensureSession: async () => session,
     withRpcPage: async (current, fn) => fn(current.page),
     omelette,
@@ -64,11 +64,11 @@ test('Given design_list with limit and detailsFor, when called, then one ListPro
   assert.equal(listProjectsCalls, 1);
   assert.deepEqual(listedFiles, ['id-3']);
   assert.deepEqual(session.projects, [{ projectId: 'cached' }]);
-  await assert.rejects(IMPL.design_list({ limit: 0 }, { ensureSession: async () => session, withRpcPage: async (c, fn) => fn(c.page), omelette }), /limit must be a positive integer/);
+  await assert.rejects(IMPL.artifact_list({ limit: 0 }, { ensureSession: async () => session, withRpcPage: async (c, fn) => fn(c.page), omelette }), /limit must be a positive integer/);
 });
 
 test('Given list limit and detailsFor, when reading the schema and CLI, then both are exposed', () => {
-  const props = TOOLS.find((tool) => tool.name === 'design_list').inputSchema.properties;
+  const props = TOOLS.find((tool) => tool.name === 'artifact_list').inputSchema.properties;
   assert.equal(props.limit.type, 'number');
   assert.equal(props.detailsFor.type, 'array');
   assert.deepEqual(cli.parseListFlags(['--details', '--limit', '20']).flags, { details: true, limit: '20' });

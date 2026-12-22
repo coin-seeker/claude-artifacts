@@ -1,4 +1,4 @@
-import { parseCreateFlags, parseGenerateFlags, parseListFlags, parseSyncFlags } from './cli.mjs';
+import { parseCreateFlags, parseGenerateFlags, parseListFlags, parsePullFlags, parseSyncFlags } from './cli.mjs';
 import { normalizeCaller } from './history.mjs';
 import { resolveAccountFor } from './account-routing.mjs';
 import { resolveAccount, withAccount } from './accounts.mjs';
@@ -6,8 +6,8 @@ import { designBackend } from './backend.mjs';
 import { runDesignSync } from './sync.mjs';
 
 const RECORDED_COMMANDS = {
-  create: 'design_create', iterate: 'design_iterate', check: 'design_check',
-  pull: 'design_pull', sync: 'design_system_sync', history: 'design_history',
+  create: 'artifact_create', iterate: 'artifact_iterate', check: 'artifact_check',
+  pull: 'artifact_pull', sync: 'design_system_sync', history: 'artifact_history',
 };
 
 function callerFromEnv(env) {
@@ -20,11 +20,10 @@ function callerFromEnv(env) {
 }
 
 function pullCliArgs(rest) {
-  const zip = rest.includes('--zip');
-  const args = rest.filter((arg) => arg !== '--zip');
+  const { positional: args, flags } = parsePullFlags(rest);
   const target = args[0];
   const key = /^[0-9a-f-]{20,}$/i.test(target || '') ? 'projectId' : 'name';
-  return { [key]: target, dir: args[1], zip };
+  return { [key]: target, dir: args[1], ...flags };
 }
 
 function previewCliArgs(rest) {
@@ -47,8 +46,9 @@ export async function runCliCommand(argv, deps) {
   try {
     let dispatchTool;
     switch (cmd) {
-      case 'login': dispatchTool = 'design_login'; break;
-      case 'list': dispatchTool = 'design_list'; args = parseListFlags(rest).flags; break;
+      case 'types': dispatchTool = 'artifact_types'; break;
+      case 'login': dispatchTool = 'artifact_login'; break;
+      case 'list': dispatchTool = 'artifact_list'; args = parseListFlags(rest).flags; break;
       case 'list-systems': dispatchTool = 'design_system_list'; break;
       case 'create': {
         const { positional, flags } = parseCreateFlags(rest);
@@ -63,16 +63,16 @@ export async function runCliCommand(argv, deps) {
         break;
       }
       case 'pull': dispatchTool = tool; args = pullCliArgs(rest); break;
-      case 'preview': dispatchTool = 'design_preview'; args = previewCliArgs(rest); break;
-      case 'get': dispatchTool = 'design_get'; args = { projectId: rest[0], path: rest[1] }; break;
-      case 'status': dispatchTool = 'design_status'; args = { projectId: rest[0] }; break;
+      case 'preview': dispatchTool = 'artifact_preview'; args = previewCliArgs(rest); break;
+      case 'get': dispatchTool = 'artifact_get'; args = { projectId: rest[0], path: rest[1] }; break;
+      case 'status': dispatchTool = 'artifact_status'; args = { projectId: rest[0] }; break;
       case 'check':
       case 'history': dispatchTool = tool; args = { projectId: rest[0] }; break;
       case 'edit':
-        dispatchTool = 'design_edit';
+        dispatchTool = 'artifact_edit';
         args = { projectId: rest[0], path: rest[1], edits: [{ oldString: rest[2], newString: rest[3] }] };
         break;
-      case 'delete': dispatchTool = 'design_delete'; args = { projectId: rest[0], confirm: true }; break;
+      case 'delete': dispatchTool = 'artifact_delete'; args = { projectId: rest[0], confirm: true }; break;
       case 'sync': {
         const { positional, flags } = parseSyncFlags(rest);
         if (!positional[0]) throw new Error('usage: node src/server.mjs sync <dir> [--account <name>] [--timeout-ms <ms>] [--verify-only]');
@@ -102,10 +102,10 @@ export async function runCliCommand(argv, deps) {
         return { exitCode: result.ok ? 0 : 1, stdoutLines };
       }
       default:
-        return { exitCode: 0, stdoutLines: ['usage: node src/server.mjs <login|list|list-systems|create|iterate|pull|preview|get|status|check|history|edit|delete|sync> ...'] };
+        return { exitCode: 0, stdoutLines: ['usage: node src/server.mjs <types|login|list|list-systems|create|iterate|pull|preview|get|status|check|history|edit|delete|sync> ...'] };
     }
-    if (dispatchTool === 'design_history' && typeof IMPL.design_history !== 'function') {
-      throw new Error('design_history is not available in this installation');
+    if (dispatchTool === 'artifact_history' && typeof IMPL.artifact_history !== 'function') {
+      throw new Error('artifact_history is not available in this installation');
     }
     if (recording) account = (deps.resolveAccountFor ?? resolveAccountFor)(tool, args);
     result = await IMPL[dispatchTool](args);
@@ -119,7 +119,7 @@ export async function runCliCommand(argv, deps) {
   } finally {
     if (recording) {
       const durationMs = Date.now() - startedAt;
-      const revision = tool === 'design_pull' ? snapshotForToolCall({ tool, args, result, error }) : null;
+      const revision = tool === 'artifact_pull' ? snapshotForToolCall({ tool, args, result, error }) : null;
       recordToolCall({ tool, args, caller, result, error, durationMs, revision, account });
     }
   }

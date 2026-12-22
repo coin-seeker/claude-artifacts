@@ -7,7 +7,7 @@ import { parseDesignLocation, createdLocation, openNewDesign, openNewDesignSyste
 export { openNewDesign, openNewDesignSystem };
 export { openDesignSession, waitForInput } from './surface.mjs';
 
-export const PICKER_MISSING = 'Design system picker is unavailable in this Cowork composer, so the design system cannot be (re)selected for this turn. Omit designSystem, or start a new artifact with design_create.';
+export const PICKER_MISSING = 'Design system picker is unavailable in this Cowork composer, so the design system cannot be (re)selected for this turn. Omit designSystem, or start a new artifact with artifact_create.';
 // A conversation backed by a Cowork session (opened before the account moved to the chat surface) has no
 // effort item in its model menu (measured 2026-11-15); the session keeps the effort it was created with.
 export const EFFORT_CONTROL_MISSING = 'This conversation composer has no effort control.';

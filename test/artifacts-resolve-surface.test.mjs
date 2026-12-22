@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readIndex, updateEntry } from '../src/artifacts/index-store.mjs';
 import { resolveArtifactSurface } from '../src/artifacts/chat-turn.mjs';
+import { NotLoggedInError } from '../src/session.mjs';
+import { ArtifactsHttpError } from '../src/artifacts/api.mjs';
 import { artifactsCheck } from '../src/artifacts/check.mjs';
 import { artifactsStatus } from '../src/artifacts/read-tools.mjs';
 import { artifactsHistory } from '../src/artifacts/history-tool.mjs';
@@ -106,4 +108,26 @@ test('four full chat pages without a match fall back to Cowork', async () => {
 test('an id absent from both surfaces gets the existing Cowork error', async () => {
   const deps = fixture('3d', { designApiRequest: async () => [], resolveSessionId: async () => null });
   await assert.rejects(resolveArtifactSurface(scope, projectId, deps), /no Cowork session found for artifact web/);
+});
+
+for (const source of ['index', 'frame', 'row']) test(`known Cowork session from ${source} skips every discovery request`, async () => {
+  const deps = fixture('doc');
+  if (source === 'index') deps.index.byArtifact.web = { sessionId: 'cse_known' };
+  else deps.frameItem = source === 'frame' ? { last_edit: { cowork: ['cse_known'] } } : { sessionId: 'cse_known' };
+  const result = await resolveArtifactSurface(scope, projectId, deps);
+  assert.deepEqual([result.surface, result.sessionId, deps.paths.length], ['cowork', 'cse_known', 0]);
+});
+
+for (const error of [new NotLoggedInError('login'), ...[401, 403, 429].map((status) => new ArtifactsHttpError(status, '/chat'))]) {
+  test(`chat discovery propagates ${error.status ?? error.name}`, async () => {
+    const deps = fixture('3d', { designApiRequest: async () => { throw error; } });
+    await assert.rejects(resolveArtifactSurface(scope, projectId, deps), (caught) => caught === error);
+  });
+}
+
+test('other discovery failures are logged before Cowork fallback', async () => {
+  const logs = [];
+  const deps = fixture('3d', { logEvent: (name) => logs.push(name), designApiRequest: async () => { throw new Error('offline'); }, resolveSessionId: async () => 'cse_old' });
+  const result = await resolveArtifactSurface(scope, projectId, deps);
+  assert.deepEqual([result.sessionId, logs], ['cse_old', ['artifacts.discovery_unavailable']]);
 });

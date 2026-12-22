@@ -1,4 +1,5 @@
 import { designApiRequest } from './api.mjs';
+import { logEvent } from '../log.mjs';
 import { readIndex, updateEntry } from './index-store.mjs';
 import { resolveSessionId, listArtifacts } from './listing.mjs';
 import { listArtifactTypes, typeInfo } from './types.mjs';
@@ -39,13 +40,18 @@ function chatSurface(entry) {
 }
 
 export async function resolveArtifactSurface(scoped, projectId, overrides = {}) {
-  const deps = { readIndex, updateEntry, resolveSessionId, findChatByArtifact, listArtifactTypes, listArtifacts, ...overrides };
+  const deps = { readIndex, updateEntry, resolveSessionId, findChatByArtifact, listArtifactTypes, listArtifacts, logEvent, ...overrides };
   const entry = deps.readIndex().byArtifact[projectId];
   if (entry?.surface === 'chat' && entry.chatId) return chatSurface(entry);
-  // Older Cowork accounts can lack chat discovery. Keep session lookup usable there.
-  const chat = await deps.findChatByArtifact(scoped, projectId, deps).catch(() => null);
+  const knownSession = entry?.sessionId || deps.frameItem?.sessionId || deps.frameItem?.last_edit?.cowork?.[0];
+  const unavailable = (error) => {
+    if (error?.name === 'NotLoggedInError' || [401, 403, 429].includes(error?.status)) throw error;
+    deps.logEvent('artifacts.discovery_unavailable', { projectId, error: error?.name, status: error?.status });
+    return null;
+  };
+  const chat = knownSession ? null : await deps.findChatByArtifact(scoped, projectId, deps).catch(unavailable);
   if (!chat) {
-    const sessionId = await deps.resolveSessionId(scoped, projectId, deps);
+    const sessionId = knownSession || await deps.resolveSessionId(scoped, projectId, deps);
     if (!sessionId) throw new Error(`no Cowork session found for artifact ${projectId}`);
     return { surface: 'cowork', sessionId, chatId: null, workspaceSessionId: null,
       artifactType: entry?.artifactType ?? null, typeSlug: entry?.typeSlug ?? null, entry };
@@ -58,7 +64,7 @@ export async function resolveArtifactSurface(scoped, projectId, overrides = {}) 
   let workspaceSessionId = typeof chat.workspace_session_id === 'string' ? chat.workspace_session_id : entry?.workspaceSessionId;
   if (!workspaceSessionId) {
     const row = deps.frameItem ?? await deps.listArtifacts(scoped, { type: 'all' }, deps)
-      .then((rows) => rows.find((item) => item.projectId === projectId)).catch(() => null);
+      .then((rows) => rows.find((item) => item.projectId === projectId)).catch(unavailable);
     workspaceSessionId = row?.workspaceSessionId ?? row?.last_edit?.chat?.[0];
   }
   const patch = { surface: 'chat', chatId: chat.uuid, ...(workspaceSessionId ? { workspaceSessionId } : {}),

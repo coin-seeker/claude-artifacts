@@ -37,7 +37,7 @@ const COMPOSER_LOAD_TIMEOUT_MS = 45_000;
 const COMPOSER_LOAD_SETTLE_MS = 6_000;
 const COMPOSER_POLL_MS = 500;
 const PROJECT_URL_RE = /\/design\/p\/([0-9a-f-]{36})/i;
-const PICKER_MISSING = 'Design system picker is unavailable in this composer. claude.ai only offers it while a project has produced no design yet, so pass designSystem on design_create (a fresh project) rather than on a project that already holds a design.';
+const PICKER_MISSING = 'Design system picker is unavailable in this composer. claude.ai only offers it while a project has produced no design yet, so pass designSystem on artifact_create (a fresh project) rather than on a project that already holds a design.';
 
 // One fixed sentence for every violation of the choice contract, so callers and end-to-end probes can
 // match the refusal on an exact string instead of parsing per-case wording.
