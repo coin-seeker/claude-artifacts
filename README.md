@@ -1,16 +1,16 @@
 English | [한국어](README.ko.md)
 
-# claude.design-mcp
+# Claude Artifacts MCP
 
-This stdio MCP server and CLI drive the real Claude Design web app (Design artifacts on claude.ai) through a dedicated Google Chrome profile, the Chrome DevTools Protocol (CDP) and `playwright-core`. You sign in with your own claude.ai account. Generation runs on that account and counts against your plan's usage.
+This stdio MCP server and CLI drive [Artifacts on claude.ai](https://claude.ai/artifacts) through a dedicated Google Chrome profile, the Chrome DevTools Protocol (CDP) and `playwright-core`. You sign in with your own account. Generation counts against your plan's usage.
 
 **Unofficial:** This project isn't affiliated with or endorsed by Anthropic. Changes to the live web app can break the automation. Follow Anthropic's terms and use it at your own risk.
 
 ## Features
 
 - Create artifacts, refine them with follow-up prompts or generate several variants in parallel.
-- Ground a design in your own design system. For `design_create` and `design_variants`, supply exactly one of `designSystem` or `withoutDesignSystem: true`. With `design_iterate`, you can reselect a system if the picker is available.
-- Submit with `wait: false` and poll `design_check` instead of keeping a tool call open.
+- Choose `3d`, `slides`, `doc`, `sheet`, `data`, `whiteboard` or `design` (default). Only Design requires exactly one of `designSystem` or `withoutDesignSystem: true`.
+- Submit with `wait: false` and poll `artifact_check` instead of keeping a tool call open.
 - Pull files locally with revision history or render a headless PNG preview. See [Preview and pull](docs/preview-and-pull.md).
 - Sync a design-system package and verify its contents with SHA-256.
 - Let the server choose an account based on available quota for new work, or specify an account yourself.
@@ -44,7 +44,7 @@ pwd -P
 
 If you use npm, substitute `npm install` for the Bun command. `playwright-core` doesn't download a browser.
 
-Run the [browser-free smoke test in step 4](docs/llm-install.md) with `DIR="$(pwd -P)"`. Expect `claude.design-mcp: 17 tools`. Then register the server in your client and sign in as described below.
+Run the [browser-free smoke test in step 4](docs/llm-install.md) with `DIR="$(pwd -P)"`. Expect `claude-artifacts: 18 tools`. Then register the server in your client and sign in as described below.
 
 ## Client configuration
 
@@ -53,7 +53,7 @@ Replace `/ABS/PATH/claude.design-mcp` with the absolute path printed by `pwd -P`
 ### Claude Code
 
 ```bash
-claude mcp add --scope user --transport stdio claude-design -- node /ABS/PATH/claude.design-mcp/src/server.mjs
+claude mcp add --scope user --transport stdio claude-artifacts -- node /ABS/PATH/claude.design-mcp/src/server.mjs
 claude mcp list
 ```
 
@@ -62,7 +62,7 @@ claude mcp list
 `~/.codex/config.toml`:
 
 ```toml
-[mcp_servers.claude-design]
+[mcp_servers.claude-artifacts]
 command = "node"
 args = ["/ABS/PATH/claude.design-mcp/src/server.mjs"]
 startup_timeout_sec = 30
@@ -80,7 +80,7 @@ V2 (`mcp.servers`): the default execution timeout is 12 hours. This example sets
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
     "servers": {
-      "claude-design": {
+      "claude-artifacts": {
         "type": "local",
         "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"],
         "timeout": { "execution": 360000 }
@@ -93,7 +93,7 @@ V2 (`mcp.servers`): the default execution timeout is 12 hours. This example sets
 V1 (legacy `mcp.<name>`):
 
 ```json
-{ "mcp": { "claude-design": { "type": "local", "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"], "enabled": true, "timeout": 360000 } } }
+{ "mcp": { "claude-artifacts": { "type": "local", "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"], "enabled": true, "timeout": 360000 } } }
 ```
 
 ### Cursor
@@ -101,7 +101,7 @@ V1 (legacy `mcp.<name>`):
 `~/.cursor/mcp.json`:
 
 ```json
-{ "mcpServers": { "claude-design": { "type": "stdio", "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
+{ "mcpServers": { "claude-artifacts": { "type": "stdio", "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
 ```
 
 ### Claude Desktop
@@ -109,14 +109,14 @@ V1 (legacy `mcp.<name>`):
 On macOS, open `~/Library/Application Support/Claude/claude_desktop_config.json` or choose Settings > Developer > Edit Config.
 
 ```json
-{ "mcpServers": { "claude-design": { "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
+{ "mcpServers": { "claude-artifacts": { "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
 ```
 
 If the app can't find Node.js, replace `node` with the absolute path from `which node`. Quit the app completely and relaunch it.
 
 ### Tool-call timeouts
 
-Allow at least 360 seconds per tool call. `design_login` can wait up to 290 seconds for you to sign in, `design_check` accepts `waitSec` up to 240, and create, pull and preview can exceed 60 seconds. Startup timeouts are separate in most clients.
+Allow at least 360 seconds per tool call. `artifact_login` can wait up to 290 seconds for you to sign in, `artifact_check` accepts `waitSec` up to 240, and create, pull and preview can exceed 60 seconds. Startup timeouts are separate in most clients.
 
 | Client | Tool-call timeout setting | Default | What to do |
 |---|---|---|---|
@@ -129,13 +129,13 @@ Allow at least 360 seconds per tool call. `design_login` can wait up to 290 seco
 
 ## First sign-in
 
-From the repository, run the following command or call `design_login` in your client:
+From the repository, run the following command or call `artifact_login` in your client:
 
 ```bash
 node src/server.mjs login
 ```
 
-A visible Chrome window opens only if the dedicated profile is signed out. Sign in to claude.ai yourself. The server then reuses the profile headlessly by default. To add another account, call `design_login({"account":"<name>"})`.
+A visible Chrome window opens only if the dedicated profile is signed out. Sign in to claude.ai yourself. The server then reuses the profile headlessly by default. To add another account, call `artifact_login({"account":"<name>"})`.
 
 **AI agents must never enter credentials or verification codes, read cookies or open the Chrome profile directory.**
 
@@ -143,40 +143,45 @@ A visible Chrome window opens only if the dedicated profile is signed out. Sign 
 
 | Tool | Purpose |
 |---|---|
-| `design_login` | Start human sign-in if needed and report the masked account email. |
-| `design_accounts` | Check sign-in status, quota, blocked accounts and the recommended account. |
-| `design_list` | List artifacts with optional file statistics. |
-| `design_create` | Create or reuse an artifact with a prompt and optional attachments. |
-| `design_variants` | Submit variants asynchronously, up to three at a time. |
-| `design_iterate` | Send a follow-up prompt to an existing artifact. |
-| `design_pull` | Download files by project ID or name. Plain pulls can save revisions. |
-| `design_preview` | Render a PNG of a page or a selected region. |
-| `design_get` | Read one artifact file. |
-| `design_status` | Get a conversation summary and the last speaker's role. |
-| `design_check` | Check generation progress and whether the project needs input. |
-| `design_edit` | Apply and verify literal file edits in a turn that counts against usage. |
-| `design_delete` | Delete a remote artifact. Requires an explicit user request and `confirm: true`. |
+| `artifact_types` | Discover type keys, titles, slugs and creation capabilities. |
+| `artifact_login` | Start human sign-in if needed and report the masked account email. |
+| `artifact_accounts` | Check sign-in status, quota, blocked accounts and the recommended account. |
+| `artifact_list` | List all types or filter by `type`, with optional file statistics. |
+| `artifact_create` | Create or reuse by account, type and name. Accepts local attachments on creation. |
+| `artifact_variants` | Submit variants asynchronously, up to three at a time. |
+| `artifact_iterate` | Send a follow-up prompt, including live Docs and Sheets edits. |
+| `artifact_pull` | Download project files and exports by ID or name. Plain pulls can save revisions. |
+| `artifact_preview` | Render HTML as a PNG of a page or selected region. |
+| `artifact_get` | Read one artifact file. |
+| `artifact_status` | Get a conversation summary and the last speaker's role. |
+| `artifact_check` | Check generation progress and whether the project needs input. |
+| `artifact_edit` | Apply and verify literal file edits in a turn that counts against usage. |
+| `artifact_delete` | Delete a remote artifact. Requires an explicit user request and `confirm: true`. |
 | `design_system_sync` | Sync and verify a package, or just check it with `verifyOnly: true`. |
 | `design_system_list` | List the account's design systems. |
-| `design_history` | Read prompt turns and costs, including prompts entered on claude.ai. |
-| `design_usage` | Check today's artifact publish count and remaining allowance per account. |
+| `artifact_history` | Read prompt turns and costs, including prompts entered on claude.ai. |
+| `artifact_usage` | Check today's artifact publish count and remaining allowance per account. |
 
 ### Typical workflow
 
-1. Call `design_create` with `{"prompt":"Design a pricing card","withoutDesignSystem":true,"wait":false}`. Keep the returned `projectId`.
-2. Call `design_check` with that ID while the status is `generating`. If it returns `awaiting_input`, ask the user for an answer.
-3. Once the status is `done`, call `design_pull` with the ID to inspect the files locally.
-4. Send feedback with `design_iterate` using the same ID and `wait: false`, then check again.
+1. Call `artifact_create` with `{"type":"3d","prompt":"Build a 40 mm cube","wait":false}`. Keep the returned `projectId`.
+2. Poll `artifact_check` with that ID while `generating`. Ask the user for an answer on `awaiting_input`.
+3. On `done`, call `artifact_pull` with the ID. Check `files`, `exportedFiles` and any `exportErrors` separately.
+4. Send feedback with `artifact_iterate` using the same ID and `wait: false`, then check again.
+
+Default exports: 3D → STL/3MF/STEP, Slides → PPTX/PDF, Docs → Markdown/DOCX, Sheets → active-sheet CSV (UTF-8 BOM)/XLSX. Set `exports: false` to skip or `exports: ["stl"]` to select formats. See [reference](docs/reference.md) for revision rules and compatibility aliases.
 
 ## CLI
 
 Run these from the repository. Replace `<projectId>` with an actual ID before running the last two commands.
 
 ```bash
-node src/server.mjs list --details
+node src/server.mjs types
+node src/server.mjs list --type 3d --details
+node src/server.mjs create "Build a 40 mm cube" --type 3d --no-wait
 node src/server.mjs list-systems
 node src/server.mjs check <projectId>
-node src/server.mjs pull <projectId>
+node src/server.mjs pull <projectId> --export stl --export step
 ```
 
 ## Key environment variables
@@ -208,7 +213,7 @@ Pulled files and previews normally go under `<CLAUDE_DESIGN_DIR>/<project>/`. Pl
 - **Port 9377 in use:** Set `CLAUDE_DESIGN_CDP_PORT` to a free port for both the CLI and the client.
 - **Signed out or session expired:** Run `node src/server.mjs login` again.
 - **Headless Chrome rejected:** Set `CLAUDE_DESIGN_HEADLESS=0` and restart the client.
-- **Client times out:** Check the tool-call timeout, not just startup. Use `wait: false` and poll `design_check` for long generations.
+- **Client times out:** Check the tool-call timeout, not just startup. Use `wait: false` and poll `artifact_check` for long generations.
 
 ## License
 

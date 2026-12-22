@@ -1,8 +1,35 @@
-# claude.design-mcp
+# Claude Artifacts MCP
 
-An MCP that drives the **real** [Claude Design](https://claude.ai/artifacts/design) web app from your
-editor/agent — log in once, then **create**, **iterate on**, and **pull** designs that
-Claude Design generates **on your own account** (not a local imitation).
+Version 0.26.0 registers `claude-artifacts` over stdio. It drives [Artifacts](https://claude.ai/artifacts)
+on your own account. Existing `design_*` names in older release notes remain callable aliases,
+but discovery lists only `artifact_*`, `design_system_sync` and `design_system_list`.
+`design_list` still defaults to Design, whereas `artifact_list` defaults to all types. Keep a single
+server process per profile. The storage paths and `CLAUDE_DESIGN_*` environment variables did not change.
+
+## Artifact types and exports
+
+Use `artifact_types({})` to discover `key`, `title`, `slug`, `showInCreateMenus`, `isLiveContent`
+and `supportsDesignSystem`. Select by key, exact slug or title. A hidden type may be listed but
+not created through the menu. Use `design_system_sync` for packaged design systems.
+Create and variants default to `design`; only that type requires a design-system choice.
+Names are reused within one account and type. Use the returned `projectId` for subsequent calls.
+
+| Type | Other selectors | Default exports |
+|---|---|---|
+| `3d` | `3d-builds`, `3d-builder` | `stl`, `3mf`, `step` (mesh parts omitted from STEP) |
+| `slides` | `presentation` | `pptx`, `pdf` |
+| `doc` | `docs`, `document` | `md`, `docx` |
+| `sheet` | `sheets`, `spreadsheet` | `csv` (active sheet only, UTF-8 BOM), `xlsx` |
+| `design`, `design-system`, `data`, `whiteboard`, other types | title or slug | none |
+
+`artifact_pull({projectId, exports:["stl","zip"]})` selects formats (3D ZIP is optional);
+`exports:false` skips all export UI. `zip:true` instead packages the local pull into an archive.
+Exports run sequentially on one separate operation page, up to 35 seconds each and 120 seconds total.
+The result includes `artifactType`, `typeSlug`, project `files` and separate `exportedFiles`
+(`{path:"exports/<name>",bytes,format}`). Check optional `exportErrors` (`{format,error}`) for
+partial failures. They do not make the project files incomplete. HTML preview requires HTML assets.
+Docs and Sheets have no editable project files: use `artifact_iterate`, not `artifact_edit`.
+Terminal chat turns on these live types can report `done` with zero files.
 
 ## Migrating from standalone Claude Design (closes 2026-12-14)
 
@@ -80,32 +107,32 @@ included in this repository) supplies the workflow and references. The
 `claude-design-worker` subagent owns waiting generation/sync work and returns a text
 report, leaving the parent free to continue other work.
 
-**Design-system first:** discover a synced system before generating. `design_create`
-and `design_variants` require exactly one of `designSystem` or
+**Design only:** discover a synced system before generating. `artifact_create`
+and `artifact_variants` for Design require exactly one of `designSystem` or
 `withoutDesignSystem: true`; intentional opt-outs may include
 `withoutDesignSystemReason`. Do not silently generate an ungrounded brand design.
 
 Typical skill-driven flow:
 
-1. Worker submits `design_create({prompt, designSystem, wait:false})`.
-2. Worker polls `design_check({projectId})`; report permission/input requests rather
+1. Worker submits `artifact_create({prompt, designSystem, wait:false})`.
+2. Worker polls `artifact_check({projectId})`; report permission/input requests rather
    than approving them automatically.
-3. On `done`, call `design_pull({projectId})` **without `dir` or `zip`**. The skill's
+3. On `done`, call `artifact_pull({projectId})` **without `dir` or `zip`**. The skill's
    dashboard-registration gate uses this default pull's returned `revision` and history record.
-4. Review locally, then `design_iterate({projectId, prompt, wait:false})`, check and
+4. Review locally, then `artifact_iterate({projectId, prompt, wait:false})`, check and
    default-pull again. This is the skill policy; raw MCP create/iterate default to `wait:true`.
 
 Omit `account` on new artifacts creates/variants to auto-select a quota-safe account (main first). Subsequent
 project-id calls inherit the indexed account, while name-based calls need an explicit
 account for non-main accounts. Defaults are **Fable 5.2 / extra**. Generation consumes usage;
-`design_edit` also runs a turn rather than a free file-write RPC, and sync consumes
+`artifact_edit` also runs a turn rather than a free file-write RPC, and sync consumes
 a turn unless its precheck skips (a corrective sync turn consumes more usage).
 
 ## Backends
 
 `CLAUDE_DESIGN_BACKEND=artifacts` is the default; `standalone` is the legacy rollback.
-Tool names and structural input schemas are identical (descriptions differ);
-the backend is selected on each call.
+Both advertise the same tool names. Type discovery, type selection, exports and bounded
+checks require the artifacts backend. The backend is selected on each call.
 An invalid backend value rejects calls, but does not prevent initialization or tool listing.
 
 For artifacts, `projectId` is the artifact UUID, `sessionId` is the Cowork `cse_…` id,
@@ -114,7 +141,7 @@ and results identify `backend: "artifacts"`. Listing and generation URLs use
 session links to `https://claude.ai/code/artifact/<projectId>`. Standalone project URLs
 remain `https://claude.ai/design/p/<projectId>`; ids from one backend are not interchangeable.
 
-`design_check` reads the Cowork session and artifact manifest through APIs, without
+`artifact_check` reads the Cowork session and artifact manifest through APIs, without
 navigating the project page or automatically approving permission requests. While the
 worker is active (or the session requires action) it reads no events at all; once the
 worker is idle it reads events newest-first only back to the latest real prompt and the
@@ -150,7 +177,7 @@ Non-zip pulls also render the representative document (`*.dc.html` > `index.html
 still succeeds) and is not listed in `files`, so it never mints a revision. Older pull
 directories get one with `node scripts/backfill-thumbnails.mjs [designsRoot] [--dry-run]`.
 
-**`design_edit`** has no artifacts file-write API. It runs an
+**`artifact_edit`** has no artifacts file-write API. It runs an
 instructed Cowork/chat turn in a background operation page, requires each old string to occur
 exactly once, then re-reads the file to verify the literal edits. It is not a direct RPC edit.
 
@@ -161,7 +188,7 @@ are atomic with private directory/file permissions (`0700`/`0600`).
 
 ## Accounts & auto-selection
 
-Every tool accepts optional `account` (string). New `design_create` / `design_variants`
+Every tool accepts optional `account` (string). New `artifact_create` / `artifact_variants`
 requests without `account` or `projectId` auto-select an account. Other project tools
 default to main or the indexed project's account. Non-main accounts require the artifacts
 backend: standalone rejects them with `<name> account requires the artifacts backend`.
@@ -172,7 +199,7 @@ backend: standalone rejects them with `<name> account requires the artifacts bac
 | `sub` | `~/.cache/claude-design-mcp/chrome-profile-sub` | `9378` | `CLAUDE_DESIGN_SUB_PROFILE`, `CLAUDE_DESIGN_SUB_CDP_PORT` |
 | added (0.16.0) | `<state dir>/chrome-profile-<name>` | first free port from `9379` | edit `<state dir>/accounts.json` |
 
-**Adding accounts (0.16.0):** call `design_login({account:"<name>"})` with a new name
+**Adding accounts (0.16.0):** call `artifact_login({account:"<name>"})` with a new name
 (`^[a-z][a-z0-9-]{0,31}$`, e.g. `sub2`, `team-b`). It registers the account in
 `<state dir>/accounts.json` (`{"v":1,"accounts":{"<name>":{"profile","port"}}}`,
 atomic write, `0600`) with its own Chrome profile and the lowest CDP port from `9379`
@@ -184,10 +211,10 @@ profiles, ports, environment overrides, index entries and `artifactIds.sub` pins
 
 Calls run in isolated async account contexts and reuse a separate session cache per
 account. Resolution is explicit `account` > the `projectId` index entry's account >
-main. Old entries without an account belong to main. Thus `design_pull({projectId})`
+main. Old entries without an account belong to main. Thus `artifact_pull({projectId})`
 automatically follows a sub artifact created by this server. Name reuse is scoped to
 the selected account; **name-based pull/preview resolve to main unless account is
-given**. Use `design_login({account:"<name>", timeoutSec:180})` to report that account's
+given**. Use `artifact_login({account:"<name>", timeoutSec:180})` to report that account's
 masked email and org. Login timeout is clamped to 30–290 seconds.
 
 Explicitly routed calls keep their existing result shapes. Auto-selected create/variants
@@ -198,7 +225,7 @@ design/design-system list item.
 
 ### Login status, quota and selection (0.24.0)
 
-`design_accounts({account?, refresh?, model?})` reports `checkedAt`, the requested model
+`artifact_accounts({account?, refresh?, model?})` reports `checkedAt`, the requested model
 (default `fable-5.2`), resolved `thresholds` (including `autoSelect`), `recommended` and
 `accounts`. Each account includes `chromeRunning`, `loginWindowOpen`, nullable `loggedIn`,
 `expiresAt`, `emailMasked` (`abc•••@domain`), `tier`, `session`, `publish`, `blocked`,
@@ -239,10 +266,10 @@ Existing-project iterate/edit/check routing is unchanged. Later auto-selected fa
 prefixed `[account auto-selected: <name>; skipped: <a(reasons)…|none>] ` and history still
 records the selected account. No call migrates a project between accounts.
 
-`design_usage` now counts chat-surface `publish_files` / `copy_file` as well as Cowork
+`artifact_usage` now counts chat-surface `publish_files` / `copy_file` as well as Cowork
 `Artifact` publishes, deduping shared sessions account-wide. Each entry includes `session`
-and `blocked`, the reasons the default model is unavailable. Both `design_usage` and
-`design_accounts` report `blockedScope` per account: `none` means no block, `fable`
+and `blocked`, the reasons the default model is unavailable. Both `artifact_usage` and
+`artifact_accounts` report `blockedScope` per account: `none` means no block, `fable`
 excludes only Fable from automatic selection (Opus, Sonnet and Haiku remain eligible),
 and `all` excludes the account for every model. Mutations dirty the usage cache; terminal
 checks and waited create/iterate calls queue a recount (at most one running and one queued
@@ -323,7 +350,7 @@ actual claude.ai web app. The dated export example below describes the standalon
 
 The claude.ai/design UI's **Create prompt for Claude Code** export message hands off a project
 URL in the form `https://claude.ai/design/p/<projectId>`. For this server, the matching flow is
-to extract `<projectId>` from that URL and call `design_pull`. The official Design MCP is not
+to extract `<projectId>` from that URL and call `artifact_pull`. The official Design MCP is not
 needed to receive the generated files.
 
 The MCP protocol revision discussed around 2026-07-28, including the stateless wire-protocol
@@ -343,22 +370,24 @@ Re-review this verdict if any of these conditions occurs:
 
 | Tool | Does |
 |------|------|
-| `design_login` | One-time: open Chrome to log into Claude Design (session persists) |
-| `design_list` | List your Design artifacts (standalone: projects); `details?: true` includes file count, remote update time and signature; `includeDesignSystems?: true` appends Design System instances |
-| `design_create` | Create a project and generate a design from a prompt — `prompt`, **`designSystem` XOR `withoutDesignSystem: true`** (+ `withoutDesignSystemReason?`), `name?`, `wait?`, `model?`, `fresh?`, `attachments?` (local file paths uploaded with the first prompt; CLI `--attach <path>` repeatable) |
-| `design_variants` | Generate multiple design variants of one prompt in parallel — `prompt`, **`designSystem` XOR `withoutDesignSystem: true`** (+ `withoutDesignSystemReason?`), `count?`, `axis?`, `name?`, `preview?`, `model?` |
-| `design_iterate` | Send a follow-up prompt to modify a design — `projectId`, `prompt`, `wait?`, `model?`, `designSystem?` |
-| `design_pull` | Download a project's files to local — `projectId` or `name`, `dir?`, `zip?` |
-| `design_preview` | Render project HTML to a PNG — `projectId` or `name`, `path?` (query/hash allowed), `dir?`, `width?`, `height?`, `clip?` |
-| `design_get` | Read one file from a project — `projectId`, `path` |
-| `design_status` | Report a project's chat/turn state — `projectId` |
-| `design_check` | Poll by `projectId`. Artifacts use the status mapping above (session-first, 1 to 3 requests, one retry on transient timeout), `checkPath: "artifacts"`. Set `waitSec` (0 to 240, 0 checks once) to recheck every 15 seconds while `generating` and return immediately on any other status. Only calls with `waitSec` report `waitedSec` (seconds spent sleeping). `includeFiles` defaults to `true`; `false` omits `files` but keeps `fileCount` and `progress` (worker status, status bucket, last event time, elapsed seconds, change since submission and file count). Standalone may recover via `held`, `rpc`, or `ui` |
-| `design_edit` | Verified literal file edits via a usage-consuming Cowork turn (standalone: direct RPC) — `projectId`, `path`, `edits` |
-| `design_delete` | Delete a project — `projectId`, `confirm` (must be `true`; the call is rejected without it) |
+| `artifact_types` | Discover available types and capabilities. Not supported on standalone. |
+| `artifact_login` | Open Chrome to sign in (session persists). |
+| `artifact_accounts` | Check login state and quota, including account selection advice. |
+| `artifact_list` | List artifacts (`type?`, `limit?`); `details:true` includes file count, remote update time and signature; `includeDesignSystems:true` includes Design System instances. |
+| `artifact_create` | Generate an artifact: `prompt`, `type?`, `name?`, `wait?`, `model?`, `effort?`, `fresh?`, `attachments?` (CLI `--attach <path>` repeatable). Design requires a grounding choice. |
+| `artifact_variants` | Generate parallel variants: `prompt`, `type?`, `count?`, `axis?`, `name?`, `model?`. Design requires a grounding choice. |
+| `artifact_iterate` | Send a follow-up: `projectId`, `prompt`, `wait?`, `model?`, `effort?`, `designSystem?`. |
+| `artifact_pull` | Download project files and exports: `projectId` or `name`, `dir?`, `zip?`, `exports?`. |
+| `artifact_preview` | Render HTML as PNG: `projectId` or `name`, `path?` (query/hash allowed), `dir?`, `width?`, `height?`, `clip?`. |
+| `artifact_get` | Read one file: `projectId`, `path`. |
+| `artifact_status` | Report conversation state: `projectId`. |
+| `artifact_check` | Poll by `projectId`. Set `waitSec` (0 to 240, 0 checks once) to recheck every 15 seconds while `generating` and return immediately on any other status. Only calls with `waitSec` report `waitedSec`. `includeFiles:false` omits `files` but keeps `fileCount` and `progress`. Standalone may recover via `held`, `rpc`, or `ui`. |
+| `artifact_edit` | Verified literal file edits via a usage-consuming turn (standalone: direct RPC): `projectId`, `path`, `edits`. |
+| `artifact_delete` | Delete a project: `projectId`, `confirm:true` (only on explicit request). |
 | `design_system_sync` | Create or update a **Design System artifact** through a usage-consuming Cowork turn — `dir`, `model?`, `effort?`, `timeoutMs?` (standalone: Claude Code `/design-sync`) |
 | `design_system_list` | List Design System instances (name + id + optional publication/default fields); standalone follows the project list |
-| `design_history` | Read prompt turns, assistant replies and turn results for an artifact; artifacts backend only |
-| `design_usage` | Today's Artifact publish count per account (limit 200, resets UTC midnight). `account?` counts that account and may launch its Chrome; `refresh?` forces a recount for eligible accounts. Without `account`, recounts run in parallel and overlapping polls with the same refresh mode share one recount. Accounts due for a recount whose Chrome is stopped or showing a login window return the cached count with `stale: true`. A `publish 429` seen today marks the account `limitHit`. For `blocked` and `blockedScope`, `loggedIn` comes from persisted account state, but a successful recount counts as signed in. Cached 5 min in memory and `~/.cache/claude-design-mcp/usage.json`; artifacts backend only |
+| `artifact_history` | Read prompt turns, assistant replies and turn results for an artifact; artifacts backend only |
+| `artifact_usage` | Today's publish count across all types (limit 200, resets UTC midnight). `account?` may launch Chrome; `refresh?` forces a recount for eligible accounts. Without `account`, stopped or visible login windows return the cached count with `stale:true`. A `publish 429` marks the account `limitHit`. Cached for five minutes; artifacts backend only. |
 
 Every tool also accepts an optional `caller` object — `{ directory, sessionID, agent, project? }` — that
 the MCP client may inject to say who is calling. It is never a generation argument: the dispatcher strips
@@ -381,7 +410,7 @@ as a failed call, including its error.
 
 ### Revision snapshots
 
-A successful plain `design_pull` (`pullKind: "default"` — no `dir`, no `zip`) also snapshots the pulled
+A successful plain `artifact_pull` (`pullKind: "default"` — no `dir`, no `zip`) also snapshots the pulled
 manifest into `<CLAUDE_DESIGN_DIR>/.revisions/<projectId>/<revisionId>/`, outside the pulled tree, so a
 design's edit history can be diffed later. `revisionId` is `<YYYYMMDDTHHmmssSSS>-<uuid8>` in UTC, so name
 order is time order. Each folder carries a `.meta.json` with the per-file SHA-256 list, a total `hash`, and
@@ -390,7 +419,11 @@ order is time order. Each folder carries a `.meta.json` with the per-file SHA-25
 starting with `.`). A pull whose content hash and completeness both match the previous revision is skipped
 and reports `revision: null`, meaning "unchanged — the previous revision is still current". Snapshot
 failures are non-fatal in the same way: `revision: null` plus an stderr warning, pull success preserved.
-Every successful MCP `design_pull` JSON response includes `revision` (string or null),
+Each snapshot copies project files and current exports, but only project files determine its hash.
+For fileless Docs and Sheets, Markdown or CSV determines the hash instead; a missing text export
+falls back to the manifest update time. Sheets include the update time alongside the active-sheet CSV.
+Acquiring a first viewable export also creates a revision, even with unchanged source files.
+Every successful MCP `artifact_pull` JSON response includes `revision` (string or null),
 without changing the result recorded in history. Custom-dir and zip pulls return null;
 null alone does not distinguish unchanged content, ineligible pulls or snapshot failures.
 
@@ -415,25 +448,25 @@ See [preview and pull contracts](preview-and-pull.md) for examples.
 
 ### Focus-free reads
 
-`design_list`, `design_pull`, `design_get`, `design_status`, `design_preview`, and
+`artifact_list`, `artifact_pull`, `artifact_get`, `artifact_status`, `artifact_preview`, and
 `design_system_list` run background APIs without focusing or navigating a visible tab.
-`design_delete` uses the same background API path but **changes remote data**.
-`design_edit` opens an operation page for a Cowork turn (standalone: focus-free RPC).
-`design_preview` renders with a separate headless browser by default. Artifacts
-`design_check` is API-only; standalone checks may use held pages or UI fallback.
-Generation (`design_create`, `design_iterate`) uses its composer operation page.
+`artifact_delete` uses the same background API path but **changes remote data**.
+`artifact_edit` opens an operation page for a turn (standalone: focus-free RPC).
+`artifact_preview` renders with a separate headless browser by default. Artifacts
+`artifact_check` is API-only; standalone checks may use held pages or UI fallback.
+Generation (`artifact_create`, `artifact_iterate`) uses its composer operation page.
 
-### `design_list` details
+### `artifact_list` details
 
 Pass `{ "details": true }` (CLI: `list --details`) to receive `fileCount`,
 `remoteUpdatedAt`, and `signature` for each ordinary project. Design systems do not
 have these file stats. Artifacts signatures use sorted `path:sha256` pairs for project
-files; standalone uses `path:version` pairs. Both match non-zip `design_pull` results.
+files; standalone uses `path:version` pairs. Fileless Docs and Sheets need `artifact_pull` for a live-content signature.
 
 `{ "limit": 20 }` (CLI: `list --limit 20`) reads only the first N projects —
 standalone `ListProjects` returns favourites first, then the most recently viewed — so a limit of
 20 costs one RPC. A limited read never replaces the cached full listing that
-`design_pull` uses. With `details: true`, `{ "detailsFor": ["<projectId>", ...] }`
+`artifact_pull` uses. With `details: true`, `{ "detailsFor": ["<projectId>", ...] }`
 restricts the per-artifact manifests (standalone: `ListFiles`) to those ids; other items come back
 without file stats.
 
@@ -453,6 +486,9 @@ Register as a local MCP (opencode example):
 
 ```bash
 node src/server.mjs login
+node src/server.mjs types
+node src/server.mjs list --type slides
+node src/server.mjs create "Build a cube" cube --type 3d --no-wait
 node src/server.mjs list
 node src/server.mjs list --details
 node src/server.mjs list --limit 20 --details
@@ -464,6 +500,8 @@ node src/server.mjs create "minimal landing page for a coffee shop" coffee --mod
 node src/server.mjs iterate <projectId> "add a dark mode toggle to the header" --model sonnet
 node src/server.mjs check <projectId>
 node src/server.mjs pull <projectId|name>
+node src/server.mjs pull <projectId> --export stl --export 3mf
+node src/server.mjs pull <projectId> --no-exports
 node src/server.mjs preview <projectId|name> [outDir] [width]
 node src/server.mjs delete <projectId>
 node src/server.mjs sync <dir> [--account <name>] [--timeout-ms <ms>] [--verify-only]
@@ -480,7 +518,7 @@ frontmost tab. Generation still uses its composer page.
 
 ## Generation options
 
-- `design_create`, `design_iterate`, and `design_variants` accept an optional `model`.
+- `artifact_create`, `artifact_iterate`, and `artifact_variants` accept an optional `model`.
   Use a family (`opus`, `sonnet`, `haiku`, or `fable`) to select that family's newest
   version from the live composer menu. Pin a version with forms such as
   `fable-5.2`, `opus-5.5`, `opus-5`, `opus 5.0`, `claude-opus-5-5`, or
@@ -488,13 +526,13 @@ frontmost tab. Generation still uses its composer page.
   New family versions become available automatically when
   they appear in the site menu. If a requested version is unavailable, the error lists
   the live menu options. For CLI `create` and `iterate`, pass the same value to `--model`.
-- `design_create` and `design_iterate` accept an optional `effort`: `low`, `medium`, `high`,
+- `artifact_create` and `artifact_iterate` accept an optional `effort`: `low`, `medium`, `high`,
   `extra`, or `max`, matching the composer's Effort menu (`xhigh` is an alias of `extra`).
   Without `effort` every generation uses `extra`. If the composer cannot be set to the effort
   (explicit or default) the call fails before the prompt is sent, with the live options in the
   error. An existing conversation without an effort control runs at its session's effort: an
   iterate that names no effort uses it, and a named effort must match it. Effort is applied before submission. CLI: `--effort <value>`.
-- `design_create`, `design_iterate`, and `design_variants` accept a `designSystem`
+- For Design, `artifact_create`, `artifact_iterate`, and `artifact_variants` accept a `designSystem`
   (CLI `--design-system`), the name of one of the account design systems reported by
   `design_system_list`. It is matched case-insensitively, an unambiguous partial name works,
   and an unknown name errors with the list the composer offers. The chosen system replaces the
@@ -503,33 +541,33 @@ frontmost tab. Generation still uses its composer page.
   the call errors if no picker is shown. In the artifacts menu a click selects only that
   system and a click on the checked one clears it (trigger: `No design system`); a failed
   selection error lists every option with its checked state. The legacy standalone picker works only before
-  a project has produced a design. `design_variants` grounds every variant in the same system.
-- **Grounding is mandatory on `design_create` and `design_variants`.** Each call must carry
+  a project has produced a design. `artifact_variants` grounds every variant in the same system.
+- **Design only: grounding is mandatory on `artifact_create` and `artifact_variants`.** Each call must carry
   exactly one of a non-blank `designSystem` or `withoutDesignSystem: true` (the boolean `true`,
   not `"true"` or `1`) — never both, never neither. A violation is refused with one fixed message
   that names `list_claude_synced_systems` / `design_system_list` as the way to discover the
   available names, and the refusal happens **before** a browser session, an operation page, or a
-  project exists, so a rejected call leaves the account untouched. On `design_variants` the check
+  project exists, so a rejected call leaves the account untouched. On `artifact_variants` the check
   runs above the fan-out, so a refused call creates zero projects instead of returning per-variant
   errors. An opt-out may carry a free-text `withoutDesignSystemReason`, which is only valid
   together with `withoutDesignSystem: true`; both are echoed in the result and recorded in the
   call history. The CLI equivalent is `create --without-design-system`; `iterate` rejects that
-  flag as unknown. `design_iterate` is deliberately **not** grounding-gated.
-- Artifacts `design_variants` submits every variant with
-  `wait: false` and returns pending ids without previews — poll each with `design_check`.
-- `design_variants` forces `fresh: true` on every project it creates. Each variant is named
+  flag as unknown. `artifact_iterate` is deliberately **not** grounding-gated.
+- Artifacts `artifact_variants` submits every variant with
+  `wait: false` and returns pending ids without previews — poll each with `artifact_check`.
+- `artifact_variants` forces `fresh: true` on every project it creates. Each variant is named
   `<base>-v<N>`, and without `fresh` a rerun would reuse the same-named project from an earlier
   fan-out instead of producing independent variants.
-- `design_create` and `design_iterate` accept `wait` (default `true`). Set `wait: false`
+- `artifact_create` and `artifact_iterate` accept `wait` (default `true`). Set `wait: false`
    to return after a confirmed Cowork submission (standalone: verified `Chat` POST and bounded question-form watch) with
   `{ submitted: true, pending: true }`; the CLI equivalent is `--no-wait`. A click or
    Enter press that does not confirm submission fails instead of reporting success.
-- `design_create` with an explicit `name` is **find-or-create**: an existing project with
+- `artifact_create` with an explicit `name` is **find-or-create**: an existing project of the same type with
   that exact name is reused (newest wins on collisions) and the result carries
   `reused: true`, so repeated calls iterate one project instead of piling up duplicates.
   Pass `fresh: true` to force a new project. Without `name` (prompt-derived name), every
   call creates a new project as before.
-- Poll with `design_check({projectId})` (CLI: `check <projectId>`). Artifacts use the
+- Poll with `artifact_check({projectId})` (CLI: `check <projectId>`). Artifacts use the
   API status mapping in [Backends](#backends). Tool permission prompts are auto-approved
   (create/iterate also switch the session to `bypassPermissions` right after submit);
   questions are never answered and turns are never auto-resumed.
@@ -546,7 +584,7 @@ node src/server.mjs create "카드 UI" my-card --no-wait --model opus --without-
 # 2. Continue with other work...
 
 # 3. Call the MCP tool. Repeat sequentially while the status is generating.
-# design_check({projectId, waitSec:180, includeFiles:false})
+# artifact_check({projectId, waitSec:180, includeFiles:false})
 # → { status: "done", waitedSec: 15, fileCount: 1, progress: {...} }
 
 # 4. Pull and preview the finished design
@@ -554,7 +592,7 @@ node src/server.mjs pull <projectId>
 node src/server.mjs preview <projectId>
 ```
 
-`notifications/cancelled` stops a `design_check` wait early. The shared hub can't
+`notifications/cancelled` stops an `artifact_check` wait early. The shared hub can't
 attribute an explicit cancellation to a single client, so the server still sends the
 response and records the call in history.
 

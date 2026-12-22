@@ -1,16 +1,16 @@
 [English](README.md) | 한국어
 
-# claude.design-mcp
+# Claude Artifacts MCP
 
-이 stdio MCP 서버와 CLI는 전용 Google Chrome 프로필, Chrome DevTools Protocol(CDP), `playwright-core`를 통해 실제 Claude Design 웹 앱(claude.ai의 Design 아티팩트)을 조작합니다. 본인의 claude.ai 계정으로 로그인하세요. 디자인은 해당 계정에서 생성되며 사용량은 본인 요금제에 반영됩니다.
+이 stdio MCP 서버와 CLI는 전용 Google Chrome 프로필, Chrome DevTools Protocol(CDP), `playwright-core`를 통해 [claude.ai의 아티팩트](https://claude.ai/artifacts)를 조작합니다. 본인의 claude.ai 계정으로 로그인하세요. 생성 작업은 해당 계정의 사용량에 반영됩니다.
 
 **비공식 프로젝트입니다.** Anthropic과 제휴 관계가 없으며 Anthropic의 보증을 받지 않습니다. 실제 웹 앱의 화면이 바뀌면 자동화가 작동하지 않을 수 있습니다. Anthropic의 약관을 준수하고 본인의 책임하에 사용하세요.
 
 ## 주요 기능
 
 - 아티팩트를 만들고 후속 프롬프트로 수정하거나 여러 시안을 동시에 생성합니다.
-- 본인의 디자인 시스템을 적용할 수 있습니다. `design_create`와 `design_variants`에는 `designSystem`과 `withoutDesignSystem: true` 중 하나만 반드시 지정하세요. `design_iterate`에서는 선택 메뉴가 있을 때 시스템을 다시 선택할 수 있습니다.
-- `wait: false`로 요청한 뒤 `design_check`로 진행 상황을 조회하면 도구 호출을 계속 열어 둘 필요가 없습니다.
+- `3d`, `slides`, `doc`, `sheet`, `data`, `whiteboard`, `design`(기본값) 중 유형을 선택하세요. Design에만 `designSystem`과 `withoutDesignSystem: true` 중 하나를 반드시 지정해야 합니다.
+- `wait: false`로 요청한 뒤 `artifact_check`로 진행 상황을 조회하면 도구 호출을 계속 열어 둘 필요가 없습니다.
 - 파일을 로컬에 내려받아 변경 이력을 보관하거나 헤드리스 모드로 PNG 미리보기를 만듭니다. [미리보기와 다운로드](docs/preview-and-pull.md)를 참고하세요.
 - 디자인 시스템 패키지를 동기화하고 SHA-256으로 내용을 검증합니다.
 - 새 작업에 사용할 계정을 남은 사용량에 따라 자동으로 선택하거나 직접 지정할 수 있습니다.
@@ -44,7 +44,7 @@ pwd -P
 
 npm을 사용한다면 Bun 명령 대신 `npm install`을 실행하세요. `playwright-core`는 브라우저를 다운로드하지 않습니다.
 
-`DIR="$(pwd -P)"`를 설정하고 [설치 가이드 4단계의 브라우저 없는 동작 검사](docs/llm-install.md)를 실행하세요. `claude.design-mcp: 17 tools`가 나오면 아래 설명에 따라 클라이언트에 서버를 등록하고 로그인하세요.
+`DIR="$(pwd -P)"`를 설정하고 [설치 가이드 4단계의 브라우저 없는 동작 검사](docs/llm-install.md)를 실행하세요. `claude-artifacts: 18 tools`가 나오면 아래 설명에 따라 클라이언트에 서버를 등록하고 로그인하세요.
 
 ## 클라이언트 설정
 
@@ -53,7 +53,7 @@ npm을 사용한다면 Bun 명령 대신 `npm install`을 실행하세요. `play
 ### Claude Code
 
 ```bash
-claude mcp add --scope user --transport stdio claude-design -- node /ABS/PATH/claude.design-mcp/src/server.mjs
+claude mcp add --scope user --transport stdio claude-artifacts -- node /ABS/PATH/claude.design-mcp/src/server.mjs
 claude mcp list
 ```
 
@@ -62,7 +62,7 @@ claude mcp list
 `~/.codex/config.toml`:
 
 ```toml
-[mcp_servers.claude-design]
+[mcp_servers.claude-artifacts]
 command = "node"
 args = ["/ABS/PATH/claude.design-mcp/src/server.mjs"]
 startup_timeout_sec = 30
@@ -80,7 +80,7 @@ V2(`mcp.servers`): 기본 실행 제한 시간은 12시간입니다. 아래 예�
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
     "servers": {
-      "claude-design": {
+      "claude-artifacts": {
         "type": "local",
         "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"],
         "timeout": { "execution": 360000 }
@@ -93,7 +93,7 @@ V2(`mcp.servers`): 기본 실행 제한 시간은 12시간입니다. 아래 예�
 V1(이전 형식 `mcp.<name>`):
 
 ```json
-{ "mcp": { "claude-design": { "type": "local", "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"], "enabled": true, "timeout": 360000 } } }
+{ "mcp": { "claude-artifacts": { "type": "local", "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"], "enabled": true, "timeout": 360000 } } }
 ```
 
 ### Cursor
@@ -101,7 +101,7 @@ V1(이전 형식 `mcp.<name>`):
 `~/.cursor/mcp.json`:
 
 ```json
-{ "mcpServers": { "claude-design": { "type": "stdio", "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
+{ "mcpServers": { "claude-artifacts": { "type": "stdio", "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
 ```
 
 ### Claude Desktop
@@ -109,14 +109,14 @@ V1(이전 형식 `mcp.<name>`):
 macOS에서 `~/Library/Application Support/Claude/claude_desktop_config.json`을 열거나 Settings > Developer > Edit Config를 선택하세요.
 
 ```json
-{ "mcpServers": { "claude-design": { "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
+{ "mcpServers": { "claude-artifacts": { "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
 ```
 
 앱이 Node.js를 찾지 못하면 `node`를 `which node`로 확인한 절대 경로로 바꾸세요. 앱을 완전히 종료한 뒤 다시 실행하세요.
 
 ### 도구 호출 제한 시간
 
-도구 호출당 최소 360초를 허용하세요. `design_login`은 로그인을 최대 290초까지 기다리며, `design_check`의 `waitSec`에는 최대 240초를 지정할 수 있습니다. 생성, 다운로드, 미리보기에도 60초 이상 걸릴 수 있습니다. 대부분의 클라이언트는 서버 시작 제한 시간을 별도로 설정합니다.
+도구 호출당 최소 360초를 허용하세요. `artifact_login`은 로그인을 최대 290초까지 기다리며, `artifact_check`의 `waitSec`에는 최대 240초를 지정할 수 있습니다. 생성, 다운로드, 미리보기에도 60초 이상 걸릴 수 있습니다. 대부분의 클라이언트는 서버 시작 제한 시간을 별도로 설정합니다.
 
 | 클라이언트 | 도구 호출 제한 시간 설정 | 기본값 | 할 일 |
 |---|---|---|---|
@@ -129,13 +129,13 @@ macOS에서 `~/Library/Application Support/Claude/claude_desktop_config.json`을
 
 ## 처음 로그인하기
 
-저장소에서 다음 명령을 실행하거나 클라이언트에서 `design_login`을 호출하세요.
+저장소에서 다음 명령을 실행하거나 클라이언트에서 `artifact_login`을 호출하세요.
 
 ```bash
 node src/server.mjs login
 ```
 
-전용 프로필이 로그아웃 상태일 때만 Chrome 창이 열립니다. 본인이 직접 claude.ai에 로그인하세요. 이후 서버는 기본적으로 같은 프로필을 헤드리스 모드에서 다시 사용합니다. 다른 계정을 추가하려면 `design_login({"account":"<name>"})`을 호출하세요.
+전용 프로필이 로그아웃 상태일 때만 Chrome 창이 열립니다. 본인이 직접 claude.ai에 로그인하세요. 이후 서버는 기본적으로 같은 프로필을 헤드리스 모드에서 다시 사용합니다. 다른 계정을 추가하려면 `artifact_login({"account":"<name>"})`을 호출하세요.
 
 **AI 에이전트는 로그인 정보나 인증 코드를 입력하거나, 쿠키를 읽거나, Chrome 프로필 디렉터리를 열어서는 안 됩니다.**
 
@@ -143,40 +143,45 @@ node src/server.mjs login
 
 | 도구 | 용도 |
 |---|---|
-| `design_login` | 필요할 때 사용자가 로그인할 창을 열고 계정 이메일의 일부를 가려 표시합니다. |
-| `design_accounts` | 로그인 상태, 사용 한도, 사용이 제한된 계정과 추천 계정을 확인합니다. |
-| `design_list` | 아티팩트 목록을 조회합니다. 파일 통계도 함께 요청할 수 있습니다. |
-| `design_create` | 프롬프트와 선택적 첨부 파일로 아티팩트를 만들거나 기존 아티팩트를 사용합니다. |
-| `design_variants` | 여러 시안을 비동기로 요청하며 동시에 최대 3개까지 생성합니다. |
-| `design_iterate` | 기존 아티팩트에 후속 프롬프트를 보냅니다. |
-| `design_pull` | 프로젝트 ID나 이름으로 파일을 내려받습니다. 기본 방식으로 받으면 변경 이력을 저장할 수 있습니다. |
-| `design_preview` | 페이지 전체나 선택한 영역을 PNG로 렌더링합니다. |
-| `design_get` | 아티팩트의 파일 하나를 읽습니다. |
-| `design_status` | 대화 요약과 마지막으로 발언한 주체의 역할을 조회합니다. |
-| `design_check` | 생성 진행 상황과 사용자 입력이 필요한지 확인합니다. |
-| `design_edit` | 지정한 문자열을 파일에서 수정하고 결과를 검증합니다. 요금제 사용량에 반영됩니다. |
-| `design_delete` | 원격 아티팩트를 삭제합니다. 사용자의 명시적인 요청과 `confirm: true`가 필요합니다. |
+| `artifact_types` | 유형 키, 제목, 슬러그와 생성 가능 여부를 확인합니다. |
+| `artifact_login` | 필요할 때 로그인 창을 열고 계정 이메일의 일부를 가려 표시합니다. |
+| `artifact_accounts` | 로그인 상태, 사용 한도, 사용이 제한된 계정과 추천 계정을 확인합니다. |
+| `artifact_list` | 전체 목록 또는 `type`으로 지정한 유형과 파일 통계를 조회합니다. |
+| `artifact_create` | 새 아티팩트를 만들거나 계정·유형·이름이 같은 기존 아티팩트를 사용합니다. |
+| `artifact_variants` | 여러 시안을 비동기로 요청하며 동시에 최대 3개까지 생성합니다. |
+| `artifact_iterate` | 문서와 시트를 포함한 기존 아티팩트에 후속 프롬프트를 보냅니다. |
+| `artifact_pull` | 프로젝트 ID나 이름으로 원본 파일과 내보낸 파일을 내려받습니다. |
+| `artifact_preview` | HTML 페이지 전체나 선택한 영역을 PNG로 렌더링합니다. |
+| `artifact_get` | 아티팩트의 파일 하나를 읽습니다. |
+| `artifact_status` | 대화 요약과 마지막으로 발언한 주체의 역할을 조회합니다. |
+| `artifact_check` | 생성 진행 상황과 사용자 입력이 필요한지 확인합니다. |
+| `artifact_edit` | 지정한 문자열을 파일에서 수정하고 결과를 검증합니다. 요금제 사용량에 반영됩니다. |
+| `artifact_delete` | 원격 아티팩트를 삭제합니다. 사용자의 명시적인 요청과 `confirm: true`가 필요합니다. |
 | `design_system_sync` | 패키지를 동기화하고 검증합니다. `verifyOnly: true`를 지정하면 검증만 합니다. |
 | `design_system_list` | 계정의 디자인 시스템 목록을 조회합니다. |
-| `design_history` | claude.ai에서 직접 입력한 내용까지 포함해 프롬프트별 내역과 비용을 확인합니다. |
-| `design_usage` | 계정별로 오늘 아티팩트를 게시한 횟수와 남은 횟수를 확인합니다. |
+| `artifact_history` | claude.ai에서 직접 입력한 내용까지 포함해 프롬프트별 내역과 비용을 확인합니다. |
+| `artifact_usage` | 계정별로 오늘 아티팩트를 게시한 횟수와 남은 횟수를 확인합니다. |
 
 ### 일반적인 작업 순서
 
-1. `design_create`에 `{"prompt":"Design a pricing card","withoutDesignSystem":true,"wait":false}`를 전달합니다. 응답의 `projectId`를 보관하세요.
-2. 상태가 `generating`인 동안 해당 ID로 `design_check`를 호출합니다. `awaiting_input`이 나오면 사용자에게 답변을 요청하세요.
-3. `done`이 되면 해당 ID로 `design_pull`을 호출해 로컬에서 파일을 확인합니다.
-4. 같은 ID와 `wait: false`를 지정해 `design_iterate`로 수정 요청을 보내고 진행 상황을 다시 확인합니다.
+1. `artifact_create`에 `{"type":"3d","prompt":"40 mm 정육면체를 만들어 줘","wait":false}`를 전달합니다. 응답의 `projectId`를 보관하세요.
+2. 상태가 `generating`인 동안 해당 ID로 `artifact_check`를 호출합니다. `awaiting_input`이 나오면 사용자에게 답변을 요청하세요.
+3. `done`이 되면 `artifact_pull`을 호출해 `files`, `exportedFiles`, `exportErrors`를 각각 확인합니다.
+4. 같은 ID와 `wait: false`를 지정해 `artifact_iterate`로 수정 요청을 보내고 진행 상황을 다시 확인합니다.
+
+기본 내보내기 형식은 3D는 STL/3MF/STEP, 슬라이드는 PPTX/PDF, 문서는 Markdown/DOCX, 시트는 활성 시트 CSV(UTF-8 BOM 포함)/XLSX입니다. 생략하려면 `exports: false`, 형식을 선택하려면 `exports: ["stl"]`을 지정하세요. [참조 문서](docs/reference.md)에서 리비전과 호환 별칭을 확인할 수 있습니다.
 
 ## CLI
 
 저장소에서 다음 명령을 실행하세요. 마지막 두 명령의 `<projectId>`는 실제 ID로 바꿔야 합니다.
 
 ```bash
-node src/server.mjs list --details
+node src/server.mjs types
+node src/server.mjs list --type 3d --details
+node src/server.mjs create "40 mm 정육면체를 만들어 줘" --type 3d --no-wait
 node src/server.mjs list-systems
 node src/server.mjs check <projectId>
-node src/server.mjs pull <projectId>
+node src/server.mjs pull <projectId> --export stl --export step
 ```
 
 ## 주요 환경 변수
@@ -208,7 +213,7 @@ Chrome 프로필에 로그인 세션이 저장됩니다. 계정 관련 도구는
 - **9377 포트 사용 중:** CLI와 클라이언트 양쪽에서 `CLAUDE_DESIGN_CDP_PORT`를 같은 빈 포트로 설정하세요.
 - **로그아웃 또는 세션 만료:** `node src/server.mjs login`을 다시 실행하세요.
 - **헤드리스 Chrome 접속 거부:** `CLAUDE_DESIGN_HEADLESS=0`으로 설정하고 클라이언트를 다시 시작하세요.
-- **클라이언트 시간 초과:** 서버 시작뿐 아니라 도구 호출 제한 시간도 확인하세요. 오래 걸리는 생성 작업은 `wait: false`로 요청하고 `design_check`로 진행 상황을 조회하세요.
+- **클라이언트 시간 초과:** 서버 시작뿐 아니라 도구 호출 제한 시간도 확인하세요. 오래 걸리는 생성 작업은 `wait: false`로 요청하고 `artifact_check`로 진행 상황을 조회하세요.
 
 ## 라이선스
 

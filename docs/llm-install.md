@@ -3,7 +3,7 @@
 ## Rules for the agent
 
 - Never enter credentials or two-factor codes. Never read cookies or open, list or copy `chrome-profile*` directories. Ask before the human step. Don't run generation tools to test installation.
-- Back up each existing client config before changing it, including through a CLI. Merge only the `claude-design` entry. Keep other servers, comments and formatting intact. Don't print config contents or secrets.
+- Back up each existing client config before changing it, including through a CLI. Merge only the `claude-artifacts` entry. Rename an existing `claude-design` registration rather than registering two processes. Keep other servers, comments and formatting intact. Don't print config contents or secrets.
 - Stop and report missing prerequisites or failed checks. Ask the user which clients to configure if more than one is present, and ask about any unclear install path. Don't guess or overwrite conflicting entries.
 - Don't run `npm publish`. Install from the repository. Use the same shell throughout or restore the absolute paths between steps.
 
@@ -70,10 +70,10 @@ Expect exit code 0. `playwright-core` uses installed Chrome. Don't install a sep
 Use the absolute `DIR` from step 3. This sends only `initialize`, `notifications/initialized` and `tools/list` over stdio. It doesn't call a tool or require login.
 
 ```bash
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | node "$DIR/src/server.mjs" | node -e 'const rows=require("node:fs").readFileSync(0,"utf8").trim().split("\n").map(JSON.parse); const name=rows.find(r=>r.id===1)?.result?.serverInfo?.name, tools=rows.find(r=>r.id===2)?.result?.tools; if(name!=="claude.design-mcp" || !Array.isArray(tools) || tools.length!==17) throw Error("Unexpected MCP response"); console.log(`${name}: ${tools.length} tools`)'
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' | node "$DIR/src/server.mjs" | node -e 'const rows=require("node:fs").readFileSync(0,"utf8").trim().split("\n").map(JSON.parse); const name=rows.find(r=>r.id===1)?.result?.serverInfo?.name, tools=rows.find(r=>r.id===2)?.result?.tools; if(name!=="claude-artifacts" || !Array.isArray(tools) || tools.length!==18) throw Error("Unexpected MCP response"); console.log(`${name}: ${tools.length} tools`)'
 ```
 
-Expect `claude.design-mcp ready (stdio)` on stderr, `claude.design-mcp: 17 tools` on stdout and exit code 0. Stop if the name or count differs. This checks discovery, not account access.
+Expect `claude-artifacts ready (stdio)` on stderr, `claude-artifacts: 18 tools` on stdout and exit code 0. Stop if the name or count differs. This checks discovery, not account access.
 
 ## 5. Register the server
 
@@ -103,23 +103,23 @@ The examples assume the default macOS Chrome path. **Only if `CHROME` differs**,
 Run exactly one add command:
 
 ```bash
-claude mcp add --scope user --transport stdio claude-design -- node "$DIR/src/server.mjs"
+claude mcp add --scope user --transport stdio claude-artifacts -- node "$DIR/src/server.mjs"
 ```
 
 For non-default Chrome instead:
 
 ```bash
-claude mcp add --scope user -e CLAUDE_DESIGN_CHROME="$CHROME" --transport stdio claude-design -- node "$DIR/src/server.mjs"
+claude mcp add --scope user -e CLAUDE_DESIGN_CHROME="$CHROME" --transport stdio claude-artifacts -- node "$DIR/src/server.mjs"
 ```
 
-Expect `claude mcp list` to include `claude-design`. The default tool-call timeout is sufficient. If overridden, allow at least `360000` ms via `MCP_TOOL_TIMEOUT` in the `claude` process, not the server.
+Expect `claude mcp list` to include `claude-artifacts`. The default tool-call timeout is sufficient. If overridden, allow at least `360000` ms via `MCP_TOOL_TIMEOUT` in the `claude` process, not the server.
 
 ### Codex CLI
 
 Merge into `~/.codex/config.toml`. For non-default Chrome add `env = { CLAUDE_DESIGN_CHROME = "/ABS/CHROME" }` in this table.
 
 ```toml
-[mcp_servers.claude-design]
+[mcp_servers.claude-artifacts]
 command = "node"
 args = ["/ABS/PATH/claude.design-mcp/src/server.mjs"]
 startup_timeout_sec = 30
@@ -137,7 +137,7 @@ V2 uses `mcp.servers`. Its 12-hour execution default is enough. The example sets
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
     "servers": {
-      "claude-design": {
+      "claude-artifacts": {
         "type": "local",
         "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"],
         "timeout": { "execution": 360000 }
@@ -150,7 +150,7 @@ V2 uses `mcp.servers`. Its 12-hour execution default is enough. The example sets
 V1 uses the legacy `mcp.<name>` form. Raise the timeout to `360000` ms:
 
 ```json
-{ "mcp": { "claude-design": { "type": "local", "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"], "enabled": true, "timeout": 360000 } } }
+{ "mcp": { "claude-artifacts": { "type": "local", "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"], "enabled": true, "timeout": 360000 } } }
 ```
 
 ### Cursor
@@ -158,7 +158,7 @@ V1 uses the legacy `mcp.<name>` form. Raise the timeout to `360000` ms:
 Merge into `~/.cursor/mcp.json`. For non-default Chrome add `"env": { "CLAUDE_DESIGN_CHROME": "/ABS/CHROME" }` alongside `args`.
 
 ```json
-{ "mcpServers": { "claude-design": { "type": "stdio", "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
+{ "mcpServers": { "claude-artifacts": { "type": "stdio", "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
 ```
 
 ### Claude Desktop
@@ -166,14 +166,14 @@ Merge into `~/.cursor/mcp.json`. For non-default Chrome add `"env": { "CLAUDE_DE
 On macOS use `~/Library/Application Support/Claude/claude_desktop_config.json` (Settings > Developer > Edit Config). Prefer the absolute Node.js path from `which node`. For non-default Chrome add `"env": { "CLAUDE_DESIGN_CHROME": "/ABS/CHROME" }` alongside `args`.
 
 ```json
-{ "mcpServers": { "claude-design": { "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
+{ "mcpServers": { "claude-artifacts": { "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
 ```
 
 ### Check the registration
 
-Validate the edited config in its original format. Expect one `claude-design` entry per selected client and no unrelated changes. Official documentation hasn't confirmed timeout settings for Cursor or Claude Desktop. Don't add speculative keys.
+Validate the edited config in its original format. Expect one `claude-artifacts` entry per selected client and no unrelated changes. Official documentation hasn't confirmed timeout settings for Cursor or Claude Desktop. Don't add speculative keys.
 
-Tell the user to restart their client (fully quit and reopen Claude Desktop) and look for `claude-design` and its tools. Don't restart a running client yourself.
+Tell the user to restart their client (fully quit and reopen Claude Desktop) and look for `claude-artifacts` and its tools. Don't restart a running client yourself.
 
 ## 6. Human step: sign in to claude.ai
 
@@ -183,7 +183,7 @@ Pause and ask the user to sign in personally. Give them this command with the re
 node "/ABS/PATH/claude.design-mcp/src/server.mjs" login
 ```
 
-Alternatively, ask for explicit permission to call `design_login` from the configured client. It opens a visible window only if signed out and waits for the human. Leave all sign-in and verification to the user. Expect a masked account email on success. The server reuses the signed-in profile headlessly by default.
+Alternatively, ask for explicit permission to call `artifact_login` from the configured client. It opens a visible window only if signed out and waits for the human. Leave all sign-in and verification to the user. Expect a masked account email on success. The server reuses the signed-in profile headlessly by default.
 
 ## 7. Report the result
 

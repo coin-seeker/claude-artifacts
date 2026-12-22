@@ -1,9 +1,9 @@
-# Preview and pull contracts (0.14.0)
+# Preview and pull contracts (0.26.0)
 
 ## MCP preview
 
 ```json
-{"name":"design_preview","arguments":{"projectId":"<artifact UUID>","path":"project/s1.html#screen=session","dir":"/absolute/scratch","width":1440,"height":900,"clip":{"x":0,"y":0,"width":640,"height":480}}}
+{"name":"artifact_preview","arguments":{"projectId":"<artifact UUID>","path":"project/s1.html#screen=session","dir":"/absolute/scratch","width":1440,"height":900,"clip":{"x":0,"y":0,"width":640,"height":480}}}
 ```
 
 - Artifacts strip `project/`; standalone uses its listing path unchanged.
@@ -25,10 +25,12 @@ use stdio `tools/call` for path suffixes and clips.
 
 ## MCP pull revision
 
-Successful `design_pull` JSON text adds `revision: "<snapshot id>" | null` after snapshot
+Successful `artifact_pull` JSON text adds `revision: "<snapshot id>" | null` after snapshot
 processing. Plain pulls can create snapshots. Identical content, explicit `dir`, zip,
 or a failed snapshot yields null. Snapshot and recording failures never turn success
 into an error, and history receives the original pull result plus its existing revision
 field. Failed tool calls retain the existing `error: ...` text and `isError:true`.
 
 The response addition applies to MCP calls, not the positional CLI pull output.
+See [type-specific exports](reference.md#artifact-types-and-exports) for format selection,
+the distinction between `files` and `exportedFiles`, and the first-viewable-export exception.
