@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { expandHome } from './helpers.mjs';
 import { designBackend } from './backend.mjs';
-import { text, flag, firstText, manifestDigests, aggregateHash, hasViewableExport, liveHashSource } from './history-values.mjs';
+import { text, flag, firstText, manifestDigests, aggregateHash, hasViewableExport, gainedFormats, liveHashSource } from './history-values.mjs';
 import { currentAccount } from './accounts.mjs';
 
 export const HISTORY_SCHEMA_VERSION = 1;
@@ -245,7 +245,8 @@ export function snapshotRevision({ projectId, dir, files = [], hashFiles, hashUp
     const previous = previousMeta(projectRoot);
     // Completeness is part of the identity: an incomplete -> complete flip over identical bytes
     // must still mint a revision, otherwise latest_complete_revision stays empty forever.
-    const gainedPreview = hasViewableExport(extras) && !hasViewableExport(previous?.exportedFiles);
+    const gainedPreview = (hasViewableExport(extras) && !hasViewableExport(previous?.exportedFiles))
+      || gainedFormats(extras, previous?.exportedFiles);
     if (previous && previous.hash === hash && previous.incomplete === incomplete && !gainedPreview) return null;
     mkdirSync(staging, { recursive: true, mode: DIR_MODE });
     for (const entry of [...entries, ...extras]) {

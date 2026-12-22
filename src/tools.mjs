@@ -30,7 +30,7 @@ async function artifactsPull(args = {}, overrides = {}) {
   const session = await deps.ensureSession({ visible: false });
   return deps.withRpcPage(session, async (page) => {
     const scoped = { ...session, page };
-    const design = await deps.resolveDesign(scoped, { projectId: args.projectId, name: args.name }, deps);
+    const design = await deps.resolveDesign(scoped, { projectId: args.projectId, name: args.name, ...(args.type ? { type: args.type } : {}) }, deps);
     return deps.pullArtifact(scoped, design, args.dir, { ...deps, session, exports: args.exports, zip: Boolean(args.zip) });
   });
 }
@@ -57,7 +57,9 @@ export const STANDALONE_ARTIFACTS_IMPL = {
 };
 
 export function toolArgs(name, args) {
-  if (name === 'design_list' || ['artifact_create', 'artifact_variants'].includes(canonicalTool(name))) {
+  // The old list, and lookups by name through the old pull and preview, only ever saw Designs.
+  const byName = ['design_pull', 'design_preview'].includes(name) && !args.projectId;
+  if (name === 'design_list' || byName || ['artifact_create', 'artifact_variants'].includes(canonicalTool(name))) {
     return { type: 'design', ...args };
   }
   return args;

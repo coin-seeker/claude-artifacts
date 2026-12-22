@@ -102,7 +102,7 @@ test('tools/list hides every legacy alias while tools/call keeps the original ev
   for (const key of [...names, 'pull']) {
     const name = key === 'pull' && events.length === names.length ? 'artifact_pull' : `design_${key}`;
     await handle({ method: 'tools/call', id: 2, params: { name, arguments: {} } }, deps);
-    assert.deepEqual(calls.pop(), [key, ['list', 'create', 'variants'].includes(key) ? { type: 'design' } : {}]);
+    assert.deepEqual(calls.pop(), [key, name.startsWith('design_') && ['list', 'create', 'variants', 'pull', 'preview'].includes(key) ? { type: 'design' } : {}]);
     assert.equal(events.at(-1).tool, name);
     assert.deepEqual(JSON.parse(sent.pop().result.content[0].text), key === 'pull' ? { ok: true, revision: 'revision-id' } : { ok: true });
   }

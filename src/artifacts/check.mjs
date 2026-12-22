@@ -6,6 +6,7 @@ import { readIndex, updateEntry } from './index-store.mjs';
 import { classifyArtifactTurn, readAllEvents, readTurnEvents, EMPTY_SIGNATURE, FINISHED_BUCKETS, isActivelyWorking } from './turn.mjs';
 import { readChatMessages, classifyChatTurn, findChatWorkspace, resolveArtifactSurface } from './chat-turn.mjs';
 import { isLiveContent } from './types.mjs';
+import { projectFiles } from './manifest.mjs';
 import { approvePendingTools } from './auto-approve.mjs';
 import { logEvent } from '../log.mjs';
 
@@ -85,8 +86,7 @@ async function autoApprove(scoped, projectId, sessionId, state, deps) {
 }
 
 function checkResult({ state, entry, manifest, signature, now }, turn) {
-  const files = manifest.files.filter(({ path }) => path.startsWith('project/'))
-    .map(({ path, size, sha256 }) => ({ path: path.slice('project/'.length), size, sha256 }));
+  const files = projectFiles(manifest.files).map(({ rel, size, sha256 }) => ({ path: rel, size, sha256 }));
   const fileCount = files.length;
   const submittedAt = Date.parse(entry?.submittedAt);
   const progress = {

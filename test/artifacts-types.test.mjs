@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { artifactsList, artifactsTypes } from '../src/artifacts/read-tools.mjs';
 import { resolveArtifactType } from '../src/artifacts/types.mjs';
+import { resolveDesign } from '../src/artifacts/listing.mjs';
 import { IMPL } from '../src/tools.mjs';
 
 const titles = ['3D Builds', 'Android widget', 'Data', 'Design', 'Design System', 'Docs', 'Science file', 'Sheets', 'Slides', 'Whiteboard', 'Widgets'];
@@ -73,4 +74,12 @@ test('legacy design_list dispatch stays design-only with all legacy detail field
   for (const field of ['name', 'type', 'isOwned', 'createdAt', 'updatedAt', 'viewedAt', 'sessionId', 'account', 'backend', 'url', 'fileCount', 'remoteUpdatedAt', 'signature']) {
     assert.ok(Object.hasOwn(rows[0], field), field);
   }
+});
+
+test('an artifact outside the newest 100 is still recognised by its per-type list', async () => {
+  const asked = [];
+  const deps = { readIndex: () => ({ byArtifact: {} }), getManifest: async () => ({ title: 'Old', files: [] }),
+    listArtifacts: async (_scope, { type }) => { asked.push(type); return type === '3d' ? [{ projectId: 'old', name: 'Old', artifactType: '3d' }] : []; } };
+  assert.equal((await resolveDesign({}, { projectId: 'old' }, deps)).artifactType, '3d');
+  assert.deepEqual(asked, ['all', '3d']);
 });

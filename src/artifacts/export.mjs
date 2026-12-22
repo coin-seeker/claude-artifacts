@@ -9,6 +9,8 @@ const defaults = new Map([
 ]);
 const labels = { stl: 'STL', '3mf': '3MF', step: 'STEP', zip: 'ZIP', pptx: 'PowerPoint', pdf: 'PDF', md: 'Markdown', docx: 'Word', csv: 'CSV', xlsx: 'Excel' };
 
+export const isExportFile = (name) => Object.hasOwn(labels, name.slice(name.lastIndexOf('.') + 1).toLowerCase());
+
 export function exportFormats(type, requested) {
   if (requested === false) return [];
   if (requested === undefined) return defaults.get(type) ?? [];

@@ -123,6 +123,15 @@ export async function resolveDesign(scoped, { projectId, name, type = 'all' } = 
     if (found) return found;
     const manifest = await deps.getManifest(scoped, projectId, deps);
     const entry = deps.readIndex().byArtifact[projectId];
+    if (!entry?.artifactType) {
+      // Past the newest 100 of all types the list no longer tells a 3D Build from a Design, and a pull would
+      // then skip its exports. The per-type lists still do.
+      for (const key of ['3d', 'slides', 'doc', 'sheet']) {
+        const rows = await (deps.listArtifacts ?? deps.listDesigns ?? listArtifacts)(scoped, { type: key }, deps).catch(() => []);
+        const typed = rows.find((item) => item.projectId === projectId);
+        if (typed) return typed;
+      }
+    }
     const sessionId = entry?.sessionId || null;
     return { projectId, name: manifest.title, type: 'PROJECT_TYPE_PROJECT', artifactType: entry?.artifactType, typeSlug: entry?.typeSlug, typeTitle: entry?.typeTitle,
       ...(entry?.surface === 'chat' ? {} : { sessionId }), backend: 'artifacts', url: artifactUrl(projectId, sessionId, entry?.chatId) };

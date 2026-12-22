@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { runInNewContext } from 'node:vm';
@@ -9,14 +9,13 @@ import { pullArtifact } from '../src/artifacts/pull.mjs';
 import { snapshotForToolCall, buildToolEvent } from '../src/history.mjs';
 import { rewriteArtifactBlobs } from '../src/artifacts/assets.mjs';
 
-function fixture(t, artifactType, { useDom = false } = {}) {
-  const root = mkdtempSync(path.join(tmpdir(), 'artifact-export-'));
+function fixture(t, artifactType, { useDom = false, projectId = 'id', root = mkdtempSync(path.join(tmpdir(), 'artifact-export-')) } = {}) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const calls = [], bytes = {};
   const session = { page: { goto: () => assert.fail('RPC navigation') } };
   const page = { addInitScript: async (fn) => { assert.equal(fn, exportCaptureHook); calls.push('hook'); },
     goto: async (url) => calls.push(url), keyboard: { press: async (key) => calls.push(key) }, evaluate: async () => false };
-  const design = { projectId: 'id', name: 'sample', artifactType, typeSlug: 'slug' };
+  const design = { projectId, name: 'sample', artifactType, typeSlug: 'slug' };
   const files = ['doc', 'sheet'].includes(artifactType) ? [] : [{ path: 'project/design.json', sha256: 'hash' }];
   const manifest = { files, updatedAt: '2026-12-22T00:00:00Z' };
   const deps = { session, writeThumbnail: async () => null, writeListedThumbnail: async () => null, getManifest: async () => manifest, fetchFileBytes: async () => Buffer.from('{}'),
@@ -30,7 +29,7 @@ function fixture(t, artifactType, { useDom = false } = {}) {
   const pull = (options) => pullArtifact(session, design, root, { ...deps, ...options });
   const snapshot = (result, tool = 'artifact_pull') => snapshotForToolCall({ tool, args: {}, result });
   const read = (id, rel) => readFileSync(path.join(root, '.revisions', 'id', id, rel), 'utf8');
-  return { calls, bytes, manifest, pull, snapshot, read, page };
+  return { root, calls, bytes, manifest, pull, snapshot, read, page };
 }
 
 test('one operation page captures 3D exports in order and 3MF/STEP churn does not mint revisions', async (t) => {
@@ -85,6 +84,34 @@ for (const [key, text, binary] of [['doc', 'md', 'docx'], ['sheet', 'xlsx', 'csv
     assert.deepEqual(f.calls, []);
   });
 }
+
+test('artifacts with one title keep separate folders', async (t) => {
+  const first = fixture(t, '3d', { projectId: 'aaaaaaaa-1' });
+  const second = fixture(t, '3d', { projectId: 'bbbbbbbb-2', root: first.root });
+  const design = fixture(t, 'design', { projectId: 'cccccccc-3', root: first.root });
+  second.bytes.stl = 'other';
+  const [one, two, three] = [await first.pull(), await second.pull(), await design.pull()];
+  assert.equal(new Set([one.dir, two.dir, three.dir]).size, 3);
+  assert.equal(path.basename(three.dir), 'sample');
+  assert.equal(readFileSync(path.join(one.dir, 'exports/item.stl'), 'utf8'), 'stl');
+});
+
+test('the folder drops exports this pull did not write, and a later full pull completes the revision', async (t) => {
+  const f = fixture(t, '3d');
+  const first = await f.pull();
+  assert.ok(f.snapshot(first));
+  f.manifest.files = [{ path: 'project/design.json', sha256: 'changed' }];
+  f.bytes.stl = new Error('timeout');
+  const deps = { fetchFileBytes: async () => Buffer.from('{"v":2}') };
+  const second = await f.pull(deps);
+  assert.deepEqual(readdirSync(path.join(second.dir, 'exports')).sort(), ['item.3mf', 'item.step']);
+  assert.ok(f.snapshot(second));
+  delete f.bytes.stl;
+  const third = f.snapshot(await f.pull(deps));
+  assert.equal(f.read(third, 'exports/item.stl'), 'stl');
+  assert.equal(f.snapshot(await f.pull({ ...deps, exports: ['step'] })), null);
+  assert.equal(f.snapshot(await f.pull(deps)), null);
+});
 
 test('a sheet without its XLSX falls back to the CSV and the update time', async (t) => {
   const f = fixture(t, 'sheet');

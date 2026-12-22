@@ -26,6 +26,15 @@ export function aggregateHash(entries, updatedAt) {
   return digest.digest('hex');
 }
 
+// True when this pull has every format of the previous one and more: a retry then fills in a failed export.
+export function gainedFormats(files, previous) {
+  if (!Array.isArray(previous) || !previous.length) return false;
+  const formats = (items) => new Set(items.map((item) => item.path.slice(item.path.lastIndexOf('.') + 1).toLowerCase()));
+  const now = formats(files);
+  const before = formats(previous);
+  return now.size > before.size && [...before].every((format) => now.has(format));
+}
+
 export function hasViewableExport(files) {
   return Array.isArray(files) && files.some((item) => /\.(?:stl|3mf|glb|gltf|obj|pdf|md|csv)$/i.test(item.path));
 }

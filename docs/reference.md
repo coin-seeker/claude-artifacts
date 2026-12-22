@@ -422,7 +422,8 @@ failures are non-fatal in the same way: `revision: null` plus an stderr warning,
 Each snapshot copies project files and current exports, but only project files determine its hash.
 For fileless Docs and Sheets, the Markdown or XLSX export determines the hash instead (XLSX holds every
 sheet). A missing export falls back to the manifest update time, plus the active-sheet CSV for Sheets.
-Acquiring a first viewable export also creates a revision, even with unchanged source files.
+A pull that adds a first viewable export, or every previous format plus a missing one, also creates a
+revision, even with unchanged source files.
 Every successful MCP `artifact_pull` JSON response includes `revision` (string or null),
 without changing the result recorded in history. Custom-dir and zip pulls return null;
 null alone does not distinguish unchanged content, ineligible pulls or snapshot failures.
@@ -611,7 +612,7 @@ response and records the call in history.
 - `CLAUDE_DESIGN_PROFILE` — dedicated Chrome profile dir (default `~/.cache/claude-design-mcp/chrome-profile`)
 - `CLAUDE_DESIGN_CHROME` — path to Google Chrome (default: macOS Google Chrome)
 - `CLAUDE_DESIGN_CDP_PORT` — remote-debugging port (default `9377`)
-- `CLAUDE_DESIGN_DIR` — where `design_pull` / `design_preview` write, each into its own `<project>/` folder (default: the working folder); an explicit `dir` argument is used verbatim
+- `CLAUDE_DESIGN_DIR` — where `design_pull` / `design_preview` write, each into its own folder, `<project>/` for Designs and `<project>-<first 8 of the id>/` for other types, whose `exports/` holds only what the last pull wrote (default: the working folder); an explicit `dir` argument is used verbatim
 - `CLAUDE_DESIGN_HISTORY_DIR` — where the `tools/call` history is appended (default `~/.local/share/opencode-dashboard/claude-design-history`, file `events.ndjsonl`)
 - `CLAUDE_DESIGN_HEADLESS` — default: headless Chrome (`--headless=new`; no window, Dock icon or focus change). Set `0` (`false`/`off`/`no`) to use the legacy off-screen window. `design_login` still opens a visible window only when the profile is signed out, and the signed-in profile is relaunched headless once login completes. The login window carries no automation flag and no CDP client is attached to it until sign-in has finished. The mode in use is recorded in `<profile>/.claude-design-chrome-mode`
 - `CLAUDE_DESIGN_USER_AGENT` — headless UA override. Default: the headed reduced UA of the installed Chrome major version (`Chrome/<major>.0.0.0`, read from the bundle `Info.plist` or `--version`), so headless Chrome never advertises `HeadlessChrome`. With a UA override Chrome leaves the high-entropy UA-CH values (`fullVersionList`, `platformVersion`) empty; if a site starts rejecting that, set `CLAUDE_DESIGN_HEADLESS=0`
