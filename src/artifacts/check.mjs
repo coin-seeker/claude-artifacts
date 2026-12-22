@@ -88,6 +88,19 @@ async function autoApprove(scoped, projectId, sessionId, state, deps) {
   }
 }
 
+// The session row can keep an old last_event_at while the worker keeps emitting events (measured 2026-12-22: the row
+// stayed at 10:33 while events ran past 11:17), so a stalled verdict is checked against the event list itself.
+async function withLatestEvent(scoped, projectId, sessionId, state, deps) {
+  try {
+    const page = await deps.ccrRequest(scoped, `/v1/code/sessions/${encodeURIComponent(sessionId)}/events?limit=20`);
+    const latest = Math.max(...(page?.data ?? []).map((event) => Date.parse(event.created_at) || 0), 0);
+    return latest > (Date.parse(state.last_event_at) || 0) ? { ...state, last_event_at: new Date(latest).toISOString() } : state;
+  } catch (error) {
+    deps.logEvent('artifacts.latest_event_unavailable', { projectId, sessionId, error: error.name });
+    return state;
+  }
+}
+
 function checkResult({ state, entry, manifest, signature, now }, turn) {
   const files = projectFiles(manifest.files).map(({ rel, size, sha256 }) => ({ path: rel, size, sha256 }));
   const fileCount = files.length;
@@ -134,7 +147,12 @@ async function checkOnce(args, deps) {
       } catch (error) {
         deps.logEvent('artifacts.chat_session_unavailable', { projectId, error: error.name });
       }
-      const turn = classifyChatTurn({ messages, signature, liveContent, session: state, submitSignature: indexed.lastSubmitSignature, now: deps.now(), sessionStallMs: deps.stallMs, ...(deps.chatStallMs === undefined ? {} : { stallMs: deps.chatStallMs }) });
+      const classify = (current) => classifyChatTurn({ messages, signature, liveContent, session: current, submitSignature: indexed.lastSubmitSignature, now: deps.now(), sessionStallMs: deps.stallMs, ...(deps.chatStallMs === undefined ? {} : { stallMs: deps.chatStallMs }) });
+      let turn = classify(state);
+      if (turn.status === 'stalled' && state?.worker_status === 'running') {
+        state = await withLatestEvent(scoped, projectId, indexed.workspaceSessionId ?? workspace?.id, state, deps);
+        turn = classify(state);
+      }
       // Long tool calls can leave last_event_at frozen while the conversation is still live.
       if (turn.status === 'stalled' && isActivelyWorking(state)) {
         try {
@@ -151,16 +169,21 @@ async function checkOnce(args, deps) {
       deps.ccrRequest(scoped, `/v1/code/sessions/${encodeURIComponent(sessionId)}`),
       deps.readManifest(scoped, projectId, deps),
     ]);
-    const state = await autoApprove(scoped, projectId, sessionId, rawState, deps);
+    let state = await autoApprove(scoped, projectId, sessionId, rawState, deps);
     const idle = state.worker_status === 'idle' && FINISHED_BUCKETS.has(state.status_bucket);
     const events = (state.requires_action_details_list?.length || !idle)
       ? [] : await deps.readTurnEvents(scoped, sessionId, { ccrRequest: deps.ccrRequest });
     const signature = await deps.signature(manifest.files);
     const entry = indexed;
-    const turn = classifyArtifactTurn({
-      session: state, events, signature, liveContent, submitSignature: entry?.lastSubmitSignature,
+    const classify = (current) => classifyArtifactTurn({
+      session: current, events, signature, liveContent, submitSignature: entry?.lastSubmitSignature,
       now: deps.now(), stallMs: deps.stallMs,
     });
+    let turn = classify(state);
+    if (turn.status === 'stalled' && state.worker_status === 'running') {
+      state = await withLatestEvent(scoped, projectId, sessionId, state, deps);
+      turn = classify(state);
+    }
     return checkResult({ state, entry, manifest, signature, now: deps.now() }, { projectId, sessionId, ...turn });
   });
 }

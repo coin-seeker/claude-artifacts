@@ -61,8 +61,8 @@ test('cancelling an unknown request sends nothing', async () => {
   assert.deepEqual(sent, []); // Then
 });
 
-test('initialize advertises claude-artifacts version 0.27.0', async () => {
+test('initialize advertises claude-artifacts version 0.27.1', async () => {
   const { sent, deps } = fixture(); // Given
   await handle({ id: 1, method: 'initialize' }, deps); // When
-  assert.deepEqual(sent[0].result.serverInfo, { name: 'claude-artifacts', version: '0.27.0' }); // Then
+  assert.deepEqual(sent[0].result.serverInfo, { name: 'claude-artifacts', version: '0.27.1' }); // Then
 });

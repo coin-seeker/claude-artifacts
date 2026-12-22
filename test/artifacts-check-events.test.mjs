@@ -130,3 +130,25 @@ test('(j) Given two timeouts, when checking, then the second error is rethrown a
   assert.equal(attempts, 2);
   assert.deepEqual(fixture.delays, [2000]);
 });
+
+for (const surface of ['cowork', 'chat']) for (const [label, silentMs, expected] of [
+  ['events newer than a frozen session row', 240_000, 'generating'],
+  ['an event list as silent as the session row', 3_600_000, 'stalled'],
+]) test(`Given a running ${surface} worker with ${label}, when checking, then it reports ${expected}`, async () => {
+  const now = Date.parse(state.last_event_at) + 3_600_000; // Given
+  const at = new Date(now - silentMs).toISOString();
+  const entry = surface === 'chat'
+    ? { surface, chatId: 'chat', workspaceSessionId: 'cse_test' } : { surface, sessionId: 'cse_test' };
+  const { deps } = checkDeps({
+    now: () => now, logEvent: () => {}, updateEntry: () => {}, stallMs: 600_000,
+    resolveArtifactSurface: async () => ({ surface, entry, sessionId: 'cse_test', artifactType: '3d' }),
+    readChatMessages: async () => [{ index: 1, sender: 'human', content: [], created_at: state.last_event_at, updated_at: state.last_event_at }],
+    findChatWorkspace: async () => ({ id: 'cse_test', running: false }),
+    ccrRequest: async (_scope, path) => (path.includes('/events?')
+      ? { data: [{ sequence_num: '2', created_at: at, payload: {} }] }
+      : { ...state, worker_status: 'running', status_bucket: 'working', connection_status: 'connected' }),
+  });
+  const actual = await artifactsCheck({ projectId: 'id' }, deps); // When
+  assert.equal(actual.status, expected); // Then
+  assert.equal(actual.progress.lastEventAt, silentMs === 3_600_000 ? state.last_event_at : at);
+});

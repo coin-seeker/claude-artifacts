@@ -1,6 +1,6 @@
 # claude-artifacts reference
 
-Version 0.27.0 registers `claude-artifacts` over stdio. It drives [Artifacts](https://claude.ai/artifacts)
+Version 0.27.1 registers `claude-artifacts` over stdio. It drives [Artifacts](https://claude.ai/artifacts)
 on your own account. Existing `design_*` names in older release notes remain callable aliases,
 but discovery lists only `artifact_*`, `design_system_sync` and `design_system_list`.
 `design_list` still defaults to Design, whereas `artifact_list` defaults to all types. Keep a single
@@ -94,6 +94,7 @@ The migration progressed in these releases:
 - **0.22.0:** design-system sync accepts `verifyOnly:true` / CLI `--verify-only` to compare
   published files without opening a chat, zipping, updating the local index or publishing.
   Standalone rejects this option.
+- **0.27.1:** `artifact_check` reads the newest session event before it reports `stalled`, so a live turn whose session row stopped updating stays `generating`.
 - **0.27.0:** `artifact_check` shows pending questions and `artifact_answer` resumes the same turn with the user's answers. The catalog now has 19 tools.
 - **0.26.1:** every generation path defaults to **Opus 5.6 / extra** (was Fable 5.2 / extra).
 - **0.23.4:** call history records the requested `effort` next to `model` (null when the call named none), so the dashboard can show which effort a draft was generated with.
@@ -159,7 +160,7 @@ timeout (`TimeoutError`, `signal timed out`, `Timeout <n>ms exceeded`) is retrie
 | `no_output` | Successful result, but empty output or the same signature as the baseline |
 | `interrupted` | Error/non-success result, or an idle completed worker with a prompt but no result |
 | `generating` | Worker is active and its latest event is within the stall threshold |
-| `stalled` | No real prompt, or active worker whose last event exceeds the stall threshold |
+| `stalled` | No real prompt, or active worker whose newest event (session row or event list) exceeds the stall threshold |
 
 Artifacts checks return `checkPath: "artifacts"`, `answeredQuestions: false`, and never
 auto-resume; `resume_exhausted` belongs only to the standalone backend. Tool-result user
