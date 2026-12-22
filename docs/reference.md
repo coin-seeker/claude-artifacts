@@ -1,6 +1,6 @@
 # claude-artifacts reference
 
-Version 0.27.1 registers `claude-artifacts` over stdio. It drives [Artifacts](https://claude.ai/artifacts)
+Version 0.27.2 registers `claude-artifacts` over stdio. It drives [Artifacts](https://claude.ai/artifacts)
 on your own account. Existing `design_*` names in older release notes remain callable aliases,
 but discovery lists only `artifact_*`, `design_system_sync` and `design_system_list`.
 `design_list` still defaults to Design, whereas `artifact_list` defaults to all types. Keep a single
@@ -24,7 +24,8 @@ Names are reused within one account and type. Use the returned `projectId` for s
 
 `artifact_pull({projectId, exports:["stl","zip"]})` selects formats (3D ZIP is optional);
 `exports:false` skips all export UI. `zip:true` instead packages the local pull into an archive.
-Exports run sequentially on one separate operation page, up to 35 seconds each and 120 seconds total.
+Exports run sequentially on one separate operation page, up to 100 seconds each and 240 seconds total.
+A 3D design split over several print plates downloads a ZIP per format. The pull saves the model files inside it, so one format can return several `exportedFiles`.
 The result includes `artifactType`, `typeSlug`, project `files` and separate `exportedFiles`
 (`{path:"exports/<name>",bytes,format}`). Check optional `exportErrors` (`{format,error}`) for
 partial failures. They do not make the project files incomplete. HTML preview requires HTML assets.
@@ -94,6 +95,7 @@ The migration progressed in these releases:
 - **0.22.0:** design-system sync accepts `verifyOnly:true` / CLI `--verify-only` to compare
   published files without opening a chat, zipping, updating the local index or publishing.
   Standalone rejects this option.
+- **0.27.2:** 3D pulls save every plate of a multi-plate STL or 3MF export and wait long enough for detailed models. `artifact_check` reports `done` when the session finished but its last reply never reached the chat messages.
 - **0.27.1:** `artifact_check` reads the newest session event before it reports `stalled`, so a live turn whose session row stopped updating stays `generating`.
 - **0.27.0:** `artifact_check` shows pending questions and `artifact_answer` resumes the same turn with the user's answers. The catalog now has 19 tools.
 - **0.26.1:** every generation path defaults to **Opus 5.6 / extra** (was Fable 5.2 / extra).

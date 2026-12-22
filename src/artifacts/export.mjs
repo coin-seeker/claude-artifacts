@@ -1,9 +1,13 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { withOperationPage } from '../operation-pages.mjs';
 import { sanitizeName } from '../helpers.mjs';
 
+const exec = promisify(execFile);
 const defaults = new Map([
   ['3d', ['stl', '3mf', 'step']], ['slides', ['pptx', 'pdf']], ['doc', ['md', 'docx']], ['sheet', ['csv', 'xlsx']],
 ]);
@@ -45,7 +49,9 @@ export function exportCaptureHook() {
 
 async function readCapture(format) {
   const queue = window.__artifactExports;
-  const item = queue?.find((entry) => entry.name.toLowerCase().endsWith(`.${format}`));
+  // A 3D design split over several print plates downloads one ZIP per format (measured 2026-12-22).
+  const item = queue?.find((entry) => entry.name.toLowerCase().endsWith(`.${format}`))
+    ?? queue?.find((entry) => entry.name.toLowerCase().endsWith('.zip'));
   if (!item) return null;
   queue.splice(queue.indexOf(item), 1);
   const bytes = new Uint8Array(await item.blob.arrayBuffer());
@@ -55,12 +61,12 @@ async function readCapture(format) {
 }
 
 // Korean UI measured 2026-12-22; English controls are unverified best-effort fallbacks.
-function clickControl({ pattern, dialog, dismiss = false }) {
+function clickControl({ pattern, dialog, exact = false, dismiss = false }) {
   const visible = (element) => element.getClientRects().length && !element.disabled && element.getAttribute('aria-disabled') !== 'true';
   // After a print format the 3D app leaves "How to print" on top of the next export dialog (2026-12-22),
   // so prefer the dialog that names this format over the topmost one.
   const dialogs = dialog ? [...document.querySelectorAll('[role=dialog],dialog')].filter(visible) : [];
-  const root = dialog ? dialogs.find((element) => element.innerText.includes(dialog)) ?? dialogs.at(-1) : document;
+  const root = dialog ? dialogs.find((element) => element.innerText.includes(dialog)) ?? (exact ? null : dialogs.at(-1)) : document;
   if (!root) return false;
   const target = [...root.querySelectorAll('button,[role^=menuitem]')].find((element) => {
     if (!visible(element)) return false;
@@ -98,6 +104,10 @@ async function captureFormat(page, format, signal) {
       signal.throwIfAborted();
       const capture = await frame.evaluate(readCapture, format).catch(() => null);
       if (capture) return capture;
+      // claude.ai asks once more in the page itself before it saves a ZIP (Korean measured 2026-12-22, English unverified).
+      if (confirmed && frame === page.mainFrame()) {
+        await frame.evaluate(clickControl, { pattern: '^(파일 저장|Save file|Save$)', dialog: '.zip', exact: true }).catch(() => false);
+      }
       if (!confirmed && frame !== page.mainFrame()) {
         signal.throwIfAborted();
         confirmed = await frame.evaluate(clickControl, { pattern: '^(다운로드|Download)', dialog: labels[format] }).catch(() => false);
@@ -122,19 +132,48 @@ async function bounded(ms, run) {
   finally { clearTimeout(timer); }
 }
 
-async function saveCapture(root, format, capture) {
-  const name = sanitizeName(path.basename(capture.name.replaceAll('\\', '/')));
-  if (!name.toLowerCase().endsWith(`.${format}`)) throw new Error(`Expected a .${format} download`);
-  const bytes = Buffer.from(capture.b64, 'base64');
+async function writeExport(root, format, name, bytes) {
   if (!bytes.length) throw new Error('Empty export');
-  const rel = `exports/${name}`;
+  const rel = `exports/${sanitizeName(name)}`;
   await mkdir(path.join(root, 'exports'), { recursive: true });
   await writeFile(path.join(root, rel), bytes);
   return { path: rel, bytes: bytes.length, format };
 }
 
+// Viewers read .stl/.3mf, not an archive, so a plate ZIP is saved as the files of the requested format inside it.
+async function savePlates(root, format, bytes) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'artifact-plates-'));
+  try {
+    const archive = path.join(dir, 'plates.zip');
+    const out = path.join(dir, 'out');
+    await writeFile(archive, bytes);
+    await exec('/usr/bin/unzip', ['-q', '-o', archive, '-d', out]);
+    const plates = (await readdir(out, { recursive: true, withFileTypes: true }))
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(`.${format}`))
+      .map((entry) => path.relative(out, path.join(entry.parentPath, entry.name))).sort();
+    if (!plates.length) throw new Error(`The exported ZIP has no .${format} file`);
+    const files = [];
+    for (const plate of plates) {
+      files.push(await writeExport(root, format, plate.replaceAll(path.sep, '-'), await readFile(path.join(out, plate))));
+    }
+    return files;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function saveCapture(root, format, capture) {
+  const name = path.basename(capture.name.replaceAll('\\', '/'));
+  const bytes = Buffer.from(capture.b64, 'base64');
+  if (name.toLowerCase().endsWith(`.${format}`)) return [await writeExport(root, format, name, bytes)];
+  if (name.toLowerCase().endsWith('.zip')) return savePlates(root, format, bytes);
+  throw new Error(`Expected a .${format} download`);
+}
+
+// A detailed 20 cm figure took 37 s (STL) and 51 s (3MF) to build in the page (measured 2026-12-22). The total stays
+// under the 300 s tool timeout of MCP clients.
 export async function exportArtifact(session, { projectId, root, formats }, overrides = {}) {
-  const deps = { withOperationPage, captureFormat, formatTimeoutMs: 35_000, totalTimeoutMs: 120_000, ...overrides };
+  const deps = { withOperationPage, captureFormat, formatTimeoutMs: 100_000, totalTimeoutMs: 240_000, ...overrides };
   const exportedFiles = [], exportErrors = [];
   if (!formats.length) return { exportedFiles, exportErrors };
   const deadline = Date.now() + deps.totalTimeoutMs;
@@ -154,9 +193,9 @@ export async function exportArtifact(session, { projectId, root, formats }, over
           const capture = await bounded(Math.min(remaining(), deps.formatTimeoutMs), (signal) =>
             deps.captureFormat(page, format, AbortSignal.any([signal, total])));
           total.throwIfAborted();
-          const file = await saveCapture(root, format, capture);
+          const files = await saveCapture(root, format, capture);
           total.throwIfAborted();
-          exportedFiles.push(file);
+          exportedFiles.push(...files);
         } catch (error) {
           total.throwIfAborted();
           exportErrors.push({ format, error: String(error?.message ?? error) });

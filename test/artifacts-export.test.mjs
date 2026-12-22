@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { runInNewContext } from 'node:vm';
@@ -203,6 +204,48 @@ test('a leftover print guide on top does not hide the next export dialog', async
   f.page.mainFrame = () => f.page;
   const result = await f.pull({ exports: ['step'], formatTimeoutMs: 1500 });
   assert.deepEqual(result.exportedFiles.map((item) => item.path), ['exports/cube.step']);
+});
+
+function plateZip(t, entries) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'plate-zip-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [name, text] of Object.entries(entries)) {
+    mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    writeFileSync(path.join(dir, name), text);
+  }
+  execFileSync('/usr/bin/zip', ['-q', '-r', 'out.zip', ...Object.keys(entries)], { cwd: dir });
+  return readFileSync(path.join(dir, 'out.zip'));
+}
+
+test('a design split over plates confirms the page dialog and saves the model files inside the ZIP', async (t) => {
+  const f = fixture(t, '3d', { useDom: true });
+  const zip = plateZip(t, { 'plate-1/base.stl': 'base', 'plate-2/base.stl': 'figure', 'readme.txt': 'x' });
+  const captures = [];
+  let asked = false;
+  const button = (label, click = () => {}) => ({ innerText: label, getClientRects: () => [1], getAttribute: () => null, click });
+  const dialog = (text, buttons) => ({ ...button(text), querySelectorAll: () => buttons });
+  const save = dialog('이 파일을 저장하시겠습니까? item.zip', [button('취소'), button('파일 저장', () => captures.push({ name: 'item.zip', blob: new Blob([zip]) }))]);
+  const main = { querySelectorAll: (selector) => selector.startsWith('[role=dialog]') ? (asked ? [save] : [])
+    : ['공유', '내보내기', 'STL'].map((label) => button(label)) };
+  const child = { querySelectorAll: () => [dialog('Export all parts as STL', [button('Download', () => { asked = true; })])] };
+  const frame = (document, queue) => ({ evaluate: async (fn, arg) => runInNewContext(`(${fn})(arg)`, { document, window: { __artifactExports: queue }, arg, btoa, Uint8Array }) });
+  Object.assign(f.page, frame(main, captures));
+  const inner = frame(child, []);
+  f.page.frames = () => [f.page, inner];
+  f.page.mainFrame = () => f.page;
+  const result = await f.pull({ exports: ['stl'], formatTimeoutMs: 3000 });
+  assert.equal(result.exportErrors, undefined);
+  assert.deepEqual(result.exportedFiles, [
+    { path: 'exports/plate-1-base.stl', bytes: 4, format: 'stl' }, { path: 'exports/plate-2-base.stl', bytes: 6, format: 'stl' },
+  ]);
+  assert.equal(readFileSync(path.join(result.dir, 'exports/plate-2-base.stl'), 'utf8'), 'figure');
+});
+
+test('a ZIP without the requested format is an export error', async (t) => {
+  const f = fixture(t, '3d');
+  const b64 = plateZip(t, { 'readme.txt': 'x' }).toString('base64');
+  const result = await f.pull({ exports: ['stl'], captureFormat: async () => ({ name: 'item.zip', b64 }) });
+  assert.deepEqual(result.exportErrors, [{ format: 'stl', error: 'The exported ZIP has no .stl file' }]);
 });
 
 test('binary assets remain byte-identical even with apparent blob references', () => {
