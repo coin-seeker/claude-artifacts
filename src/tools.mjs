@@ -5,6 +5,7 @@ import { ensureSession, withRpcPage } from './session.mjs';
 import { withOperationPage } from './operation-pages.mjs';
 import { artifactsTypes, artifactsList, artifactsGet, artifactsStatus, artifactsSystemList, artifactsDelete, artifactsLogin } from './artifacts/read-tools.mjs';
 import { artifactsCheck } from './artifacts/check.mjs';
+import { artifactsAnswer } from './artifacts/answer.mjs';
 import { artifactsCreate, artifactsIterate, artifactsEdit, artifactsVariants } from './artifacts/generate.mjs';
 import { pullArtifact } from './artifacts/pull.mjs';
 import { resolveDesign } from './artifacts/listing.mjs';
@@ -38,7 +39,7 @@ async function artifactsPull(args = {}, overrides = {}) {
 export const ARTIFACTS_IMPL = {
   artifact_types: artifactsTypes, artifact_login: artifactsLogin, artifact_list: artifactsList, artifact_create: artifactsCreate,
   artifact_iterate: artifactsIterate, artifact_pull: artifactsPull, artifact_preview: artifactsPreview,
-  artifact_get: artifactsGet, artifact_status: artifactsStatus, artifact_check: artifactsCheck,
+  artifact_get: artifactsGet, artifact_status: artifactsStatus, artifact_check: artifactsCheck, artifact_answer: artifactsAnswer,
   artifact_edit: artifactsEdit, artifact_delete: artifactsDelete, artifact_variants: artifactsVariants,
   design_system_sync: artifactsSystemSync, design_system_list: artifactsSystemList, artifact_history: artifactsHistory,
   artifact_usage: artifactsUsage, artifact_accounts: artifactsAccounts,
@@ -54,6 +55,7 @@ export function canonicalTool(name) {
 export const STANDALONE_ARTIFACTS_IMPL = {
   ...Object.fromEntries(Object.entries(STANDALONE_IMPL).map(([name, handler]) => [canonicalTool(name), handler])),
   artifact_types: async () => { throw new Error('artifact_types is not supported on the standalone backend'); },
+  artifact_answer: async () => { throw new Error('artifact_answer is not supported on the standalone backend'); },
 };
 
 export function toolArgs(name, args) {
@@ -118,7 +120,7 @@ const ARTIFACTS_DESCRIPTIONS = {
   design_get: 'Read artifact file. Background API.',
   design_status: 'Conversation summary/last role. Background API.',
   design_history: 'Prompt turns (incl. typed in claude.ai) with cost. Background API.',
-  design_check: 'API status: generating|awaiting_input|done|no_output|interrupted|stalled. Tool permission prompts are auto-approved (autoApproved); questions stay awaiting_input. Never auto-resume. waitSec ≤240 waits server-side while generating (bounded, cancellable); includeFiles:false trims output; progress reports worker state and elapsed time.',
+  design_check: 'API status: generating|awaiting_input|done|no_output|interrupted|stalled. Tool permissions may be auto-approved (autoApproved). AskUserQuestion stays awaiting_input: read requiresAction[].questions and requestId, then use artifact_answer. Never auto-resume. waitSec ≤240 waits while generating (bounded, cancellable); includeFiles:false trims output; progress reports worker state and elapsed time.',
   design_edit: 'Verified literal file edits via Cowork/chat turn; consumes usage.',
   design_delete: 'Delete artifact. Requires confirm:true and explicit user request. Background API.',
   design_variants: 'Async artifacts, max 3 concurrent; poll ids with artifact_check. Design only: require designSystem XOR withoutDesignSystem:true. No preview.',
@@ -147,7 +149,16 @@ const ARTIFACTS_EXTRA_PROPERTIES = {
 export function buildTools(backend) {
   const types = { name: 'artifact_types', description: 'List available artifact types and capabilities. Artifacts backend only.',
     inputSchema: { type: 'object', properties: { caller: { type: 'object' }, account: { type: 'string' } }, required: [] } };
-  return [types, ...STANDALONE_TOOLS.map((tool) => backend === 'standalone' ? { ...tool, name: canonicalTool(tool.name) } : ({
+  const value = { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' }, minItems: 1 }] };
+  const answer = { name: 'artifact_answer', description: 'Answer a pending AskUserQuestion on the same turn. Artifacts backend only. If confirmation times out, poll artifact_check before retrying.',
+    inputSchema: { type: 'object', required: ['projectId', 'answers'], properties: {
+      projectId: { type: 'string' }, requestId: { type: 'string', description: 'Required when multiple requests are pending.' },
+      answers: { description: 'Exact question text to string or multi-select strings, ordered answers, or a string for one question.',
+        anyOf: [{ type: 'object', additionalProperties: value }, { type: 'array', items: value }, { type: 'string' }] },
+      wait: { type: 'boolean', default: false }, timeoutMs: { type: 'integer', minimum: 0 },
+      account: { type: 'string', description: ARTIFACTS_PROPERTIES.account }, caller: { type: 'object' },
+    } } };
+  return [types, answer, ...STANDALONE_TOOLS.map((tool) => backend === 'standalone' ? { ...tool, name: canonicalTool(tool.name) } : ({
     ...tool, name: canonicalTool(tool.name),
     description: ARTIFACTS_DESCRIPTIONS[tool.name],
     inputSchema: { ...tool.inputSchema, properties: {

@@ -64,6 +64,15 @@ export function parseGenerateFlags(args) {
   return parseFlags(args, GENERATE_FLAGS);
 }
 
+export function parseAnswerFlags(args) {
+  const parsed = parseFlags(args, {
+    '--request-id': { key: 'requestId' }, '--wait': { key: 'wait', value: true },
+    '--timeout-ms': { key: 'timeoutMs' }, '--account': { key: 'account' },
+  });
+  if (parsed.flags.timeoutMs !== undefined) parsed.flags.timeoutMs = Number(parsed.flags.timeoutMs);
+  return parsed;
+}
+
 export function parseSyncFlags(args) {
   const parsed = parseFlags(args, SYNC_FLAGS);
   if (parsed.flags.account !== undefined) resolveAccount(parsed.flags.account);

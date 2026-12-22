@@ -16,14 +16,48 @@ export function promptText(content) {
   return texts.length ? texts.join('\n') : null;
 }
 
+export function resolvePendingRequestId(item, session) {
+  const id = (value) => typeof value === 'string' && value.trim() || null;
+  const direct = id(item?.request_id);
+  if (direct || !id(item?.tool_use_id)) return direct;
+  const metadata = session?.external_metadata;
+  const matchingId = (row) => row?.tool_use_id === item.tool_use_id
+    ? id(row.suppressed_request_id) ?? id(row.request_id) : null;
+  if (Array.isArray(metadata?.pending_actions)) {
+    for (const row of metadata.pending_actions) {
+      const requestId = matchingId(row);
+      if (requestId) return requestId;
+    }
+  }
+  return matchingId(metadata?.pending_action);
+}
+
+export function projectQuestions(input) {
+  if (!Array.isArray(input?.questions)) return [];
+  return input.questions.filter((q) => typeof q?.question === 'string').map((q) => ({
+    question: q.question,
+    ...(typeof q.header === 'string' ? { header: q.header } : {}),
+    ...(typeof q.kind === 'string' ? { kind: q.kind } : {}),
+    multiSelect: Boolean(q.multiSelect),
+    options: Array.isArray(q.options) ? q.options.filter((o) => typeof o?.label === 'string').map((o) => ({
+      label: o.label, ...(typeof o.description === 'string' ? { description: o.description } : {}),
+    })) : [],
+  }));
+}
+
 // requires_action_details_list items carry no `type` in Cowork sessions (2026-10-17: `[{}]` while a
 // "기존 아티팩트 교체" confirm was pending). Report a fallback type, the tool name when present, and the key
-// names only — values may be secret, so nothing else is copied.
-export function projectRequiredActions(list) {
+// names only — values may be secret. Only AskUserQuestion exposes a narrow set of input fields.
+export function projectRequiredActions(list, session) {
   return list.map((item) => {
     const action = { type: typeof item?.type === 'string' ? item.type : 'unknown' };
     if (typeof item?.tool_name === 'string') action.toolName = item.tool_name;
     action.fields = item && typeof item === 'object' ? Object.keys(item).sort() : [];
+    if (action.toolName === 'AskUserQuestion') {
+      action.requestId = resolvePendingRequestId(item, session);
+      action.toolUseId = typeof item.tool_use_id === 'string' && item.tool_use_id.trim() ? item.tool_use_id : null;
+      action.questions = projectQuestions(item.input);
+    }
     return action;
   });
 }
@@ -94,7 +128,7 @@ export function classifyArtifactTurn({ session, events, signature, submitSignatu
   const ordered = newestFirst(events);
   const base = { lastMessageRole: lastMessageRole(ordered) };
   if (session.requires_action_details_list?.length) {
-    return { ...base, status: 'awaiting_input', requiresAction: projectRequiredActions(session.requires_action_details_list) };
+    return { ...base, status: 'awaiting_input', requiresAction: projectRequiredActions(session.requires_action_details_list, session) };
   }
 
   const prompt = ordered.find(isRealPrompt);

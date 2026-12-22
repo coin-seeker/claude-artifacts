@@ -124,7 +124,7 @@ export function classifyChatTurn({ messages, signature, submitSignature, session
   const base = { lastMessageRole: chatLastMessageRole(messages) };
   if (session && !chatIdle(messages, session)) {
     if (session.requires_action_details_list?.length) {
-      return { ...base, status: 'awaiting_input', requiresAction: projectRequiredActions(session.requires_action_details_list) };
+      return { ...base, status: 'awaiting_input', requiresAction: projectRequiredActions(session.requires_action_details_list, session) };
     }
     // Right after a new prompt the running session still carries the previous turn's last_event_at
     // (measured on sub 2026-10-27: a re-sync was called stalled 49s after submit), so measure silence

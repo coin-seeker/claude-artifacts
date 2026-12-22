@@ -1,4 +1,4 @@
-import { parseCreateFlags, parseGenerateFlags, parseListFlags, parsePullFlags, parseSyncFlags } from './cli.mjs';
+import { parseAnswerFlags, parseCreateFlags, parseGenerateFlags, parseListFlags, parsePullFlags, parseSyncFlags } from './cli.mjs';
 import { normalizeCaller } from './history.mjs';
 import { resolveAccountFor } from './account-routing.mjs';
 import { resolveAccount, withAccount } from './accounts.mjs';
@@ -6,7 +6,7 @@ import { designBackend } from './backend.mjs';
 import { runDesignSync } from './sync.mjs';
 
 const RECORDED_COMMANDS = {
-  create: 'artifact_create', iterate: 'artifact_iterate', check: 'artifact_check',
+  create: 'artifact_create', iterate: 'artifact_iterate', check: 'artifact_check', answer: 'artifact_answer',
   pull: 'artifact_pull', sync: 'design_system_sync', history: 'artifact_history',
 };
 
@@ -62,6 +62,15 @@ export async function runCliCommand(argv, deps) {
         dispatchTool = tool;
         break;
       }
+      case 'answer': {
+        const { positional, flags } = parseAnswerFlags(rest);
+        if (positional.length !== 2) throw new Error('usage: node src/server.mjs answer <projectId> <answersJsonOrString> [--request-id <id>] [--wait] [--timeout-ms <ms>] [--account <name>]');
+        const [projectId, raw] = positional;
+        args = { projectId, wait: false, ...flags };
+        args.answers = /^\s*(?:\{|\[)/.test(raw) && raw.trim() !== '[No preference]' ? JSON.parse(raw) : raw;
+        dispatchTool = tool;
+        break;
+      }
       case 'pull': dispatchTool = tool; args = pullCliArgs(rest); break;
       case 'preview': dispatchTool = 'artifact_preview'; args = previewCliArgs(rest); break;
       case 'get': dispatchTool = 'artifact_get'; args = { projectId: rest[0], path: rest[1] }; break;
@@ -102,7 +111,7 @@ export async function runCliCommand(argv, deps) {
         return { exitCode: result.ok ? 0 : 1, stdoutLines };
       }
       default:
-        return { exitCode: 0, stdoutLines: ['usage: node src/server.mjs <types|login|list|list-systems|create|iterate|pull|preview|get|status|check|history|edit|delete|sync> ...'] };
+        return { exitCode: 0, stdoutLines: ['usage: node src/server.mjs <types|login|list|list-systems|create|iterate|answer|pull|preview|get|status|check|history|edit|delete|sync> ...'] };
     }
     if (dispatchTool === 'artifact_history' && typeof IMPL.artifact_history !== 'function') {
       throw new Error('artifact_history is not available in this installation');
@@ -113,6 +122,7 @@ export async function runCliCommand(argv, deps) {
     stdoutLines.push(JSON.stringify(result, null, 2));
     return { exitCode: 0, stdoutLines };
   } catch (caught) {
+    if (tool === 'artifact_answer' && caught instanceof Error) caught.historyMessage ??= 'answer_invalid: cli';
     account = caught?.account ?? account;
     error = caught;
     throw caught;

@@ -101,6 +101,7 @@ export async function waitForArtifactTurn(scoped, turn, overrides = {}) {
   const timedOut = result.status === 'generating';
   return {
     status: result.status, released: !timedOut, stable: !timedOut,
+    ...(result.requiresAction ? { requiresAction: result.requiresAction } : {}),
     ...(typeof result.costUsd === 'number' ? { costUsd: result.costUsd } : {}),
     hasFiles: result.files.length > 0,
     changed: result.signature !== EMPTY_SIGNATURE && result.signature !== turn.baseline,

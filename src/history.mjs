@@ -18,7 +18,7 @@ const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 const CALLER_KEYS = ['directory', 'sessionID', 'agent', 'project'];
 const SUBMIT_TOOLS = new Set(['artifact_create', 'artifact_iterate', 'design_create', 'design_iterate']);
-const FOLLOW_UP_TOOLS = new Set(['artifact_check', 'artifact_pull', 'design_check', 'design_pull']);
+const FOLLOW_UP_TOOLS = new Set(['artifact_answer', 'artifact_check', 'artifact_pull', 'design_check', 'design_pull']);
 
 // projectId -> attemptId of the newest create/iterate submission in THIS process, so a later
 // artifact_check/artifact_pull can be joined back to the prompt that started the generation.
@@ -45,7 +45,7 @@ function warn(event, error) {
 function errorText(error) {
   if (!error) return null;
   if (typeof error === 'string') return error;
-  return text(error?.message) ?? String(error);
+  return text(error?.historyMessage) ?? text(error?.message) ?? String(error);
 }
 
 export function normalizeCaller(value) {
@@ -76,7 +76,11 @@ function summarizeResult(result) {
   if (backend !== null) summary.backend = backend;
   const projectId = firstText(result.projectId, result.project?.projectId);
   if (projectId !== null) summary.projectId = projectId;
-  for (const key of ['reused', 'submitted', 'pending', 'skipped', 'timedOut']) if (typeof result[key] === 'boolean') summary[key] = result[key];
+  for (const key of ['reused', 'submitted', 'pending', 'skipped', 'timedOut', 'answered', 'confirmed', 'confirmationTimedOut']) if (typeof result[key] === 'boolean') summary[key] = result[key];
+  if (text(result.problem)) summary.problem = result.problem.split(':', 1)[0].slice(0, 300);
+  const pending = Array.isArray(result.requiresAction) ? result.requiresAction.reduce((n, row) =>
+    n + (row?.toolName === 'AskUserQuestion' && Array.isArray(row.questions) ? row.questions.length : 0), 0) : 0;
+  if (Number.isInteger(result.questionCount) || pending) summary.questionCount = Number.isInteger(result.questionCount) ? result.questionCount : pending;
   if (typeof result.artifactId === 'string') summary.artifactId = result.artifactId;
   if (Array.isArray(result.verified?.mismatched)) summary.verifiedMismatched = result.verified.mismatched.length;
   if (Array.isArray(result.turns)) summary.turns = result.turns.length;

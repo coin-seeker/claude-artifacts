@@ -7,7 +7,7 @@ import { classifyArtifactTurn, readAllEvents, readTurnEvents, EMPTY_SIGNATURE, F
 import { readChatMessages, classifyChatTurn, findChatWorkspace, resolveArtifactSurface } from './chat-turn.mjs';
 import { isLiveContent } from './types.mjs';
 import { projectFiles } from './manifest.mjs';
-import { approvePendingTools } from './auto-approve.mjs';
+import { approvableActions, approvePendingTools } from './auto-approve.mjs';
 import { logEvent } from '../log.mjs';
 
 export { readAllEvents } from './turn.mjs';
@@ -78,6 +78,9 @@ async function autoApprove(scoped, projectId, sessionId, state, deps) {
     const approved = await deps.approvePendingTools(scoped, sessionId, state, deps);
     if (!approved.length) return state;
     deps.logEvent('artifacts.auto_approved', { projectId, sessionId, tools: approved });
+    const approvedRows = new Set(approvableActions(state.requires_action_details_list));
+    const remaining = state.requires_action_details_list.filter((item) => !approvedRows.has(item));
+    if (remaining.length) return { ...state, requires_action_details_list: remaining, autoApproved: approved };
     return { ...state, worker_status: 'running', status_bucket: 'working', requires_action_details_list: [], last_event_at: new Date(deps.now()).toISOString(), autoApproved: approved };
   } catch (error) {
     deps.logEvent('artifacts.auto_approve_failed', { projectId, sessionId, error: String(error?.message ?? error) });
