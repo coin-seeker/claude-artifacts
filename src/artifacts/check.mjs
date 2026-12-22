@@ -153,6 +153,16 @@ async function checkOnce(args, deps) {
         state = await withLatestEvent(scoped, projectId, indexed.workspaceSessionId ?? workspace?.id, state, deps);
         turn = classify(state);
       }
+      // A turn resumed after a question can end without its last reply reaching the chat messages (measured 2026-12-22:
+      // they stayed at tool_use), so the session's own result decides whether an idle worker finished.
+      if (turn.problem === 'idle_without_result' && state) {
+        try {
+          const events = await deps.readTurnEvents(scoped, indexed.workspaceSessionId ?? workspace?.id, { ccrRequest: deps.ccrRequest });
+          turn = classifyArtifactTurn({ session: state, events, signature, liveContent, submitSignature: indexed.lastSubmitSignature, now: deps.now(), stallMs: deps.stallMs });
+        } catch (error) {
+          deps.logEvent('artifacts.chat_result_unavailable', { projectId, error: error.name });
+        }
+      }
       // Long tool calls can leave last_event_at frozen while the conversation is still live.
       if (turn.status === 'stalled' && isActivelyWorking(state)) {
         try {

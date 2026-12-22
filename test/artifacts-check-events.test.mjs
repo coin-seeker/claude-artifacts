@@ -152,3 +152,21 @@ for (const surface of ['cowork', 'chat']) for (const [label, silentMs, expected]
   assert.equal(actual.status, expected); // Then
   assert.equal(actual.progress.lastEventAt, silentMs === 3_600_000 ? state.last_event_at : at);
 });
+
+for (const [label, events, expected] of [
+  ['a session result', [result(20), prompt(10), result(9, 1)], { status: 'done', problem: undefined }],
+  ['no session result', [assistant(20), prompt(10)], { status: 'interrupted', problem: 'idle_without_result' }],
+]) test(`Given an idle chat whose last message stays at tool_use and ${label}, when checking, then it reports ${expected.status}`, async () => {
+  const at = state.last_event_at; // Given
+  const { deps } = checkDeps({
+    now: () => Date.parse(at) + 120_000, logEvent: () => {},
+    resolveArtifactSurface: async () => ({ surface: 'chat', artifactType: '3d', entry: { chatId: 'chat', workspaceSessionId: 'cse_test', lastSubmitSignature: 'old' } }),
+    readChatMessages: async () => [
+      { index: 0, sender: 'human', content: [], created_at: at, updated_at: at },
+      { index: 1, sender: 'assistant', content: [], stop_reason: 'tool_use', created_at: at, updated_at: at },
+    ],
+    readTurnEvents: async () => events,
+  });
+  const actual = await artifactsCheck({ projectId: 'id' }, deps); // When
+  assert.deepEqual({ status: actual.status, problem: actual.problem }, expected); // Then
+});
