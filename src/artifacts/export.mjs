@@ -82,6 +82,8 @@ async function ready(read, signal) {
 }
 
 async function captureFormat(page, format, signal) {
+  // A tab behind another one stops drawing, and menus opened there can hang (measured 2026-12-22).
+  await page.bringToFront?.();
   const click = (pattern) => ready(() => page.evaluate(clickControl, { pattern }), signal);
   await click(share);
   await click('^(내보내기|Export)');
