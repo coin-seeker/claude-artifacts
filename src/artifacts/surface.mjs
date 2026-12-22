@@ -4,13 +4,25 @@ import { artifactUrl } from './listing.mjs';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Docs and Sheets land on /artifact/<short> (2026-12-22); that token is not the frame UUID.
-export function parseCreateResponse(body) {
-  const uuid = (id) => typeof id === 'string' && UUID.test(id);
-  const projectId = [body?.artifact_uuid, body?.artifact_id, body?.artifact?.id, body?.artifact?.uuid, body?.id, body?.slug].find(uuid);
-  const chatId = [body?.chat_uuid, body?.chat_id, body?.chat?.uuid, body?.chat_conversation_uuid, body?.conversation_uuid, body?.conversation_id, body?.conversation?.uuid].find(uuid);
-  if (!projectId || !chatId) throw new Error('Missing artifact or chat UUID in artifact create response');
+// Docs and Sheets land on /artifact/<short>, and the type create response names neither id. The page then
+// creates the conversation with both of them in its request body (measured 2026-12-22).
+export function parseConversationRequest(body) {
+  const chatId = body?.uuid;
+  const projectId = body?.started_with_artifact?.artifact_uuid;
+  if (![chatId, projectId].every((id) => typeof id === 'string' && UUID.test(id))) return null;
   return { surface: 'chat', sessionId: null, chatId, projectId };
+}
+
+function createdConversation(response, slug) {
+  const request = response.request();
+  if (request.method() !== 'POST' || !/^\/api\/organizations\/[^/]+\/chat_conversations$/.test(designUrl(response.url())?.pathname ?? '')) return null;
+  try {
+    const body = JSON.parse(request.postData() ?? 'null');
+    return body?.started_with_artifact?.type_id === slug ? parseConversationRequest(body) : null;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
 }
 
 function designUrl(value) {
@@ -106,10 +118,10 @@ export function clickTemplate(page, labels) {
 
 export async function openTemplateChat(page, info, click) {
   const [response] = await Promise.all([
-    page.waitForResponse((res) => res.request().method() === 'POST' && designUrl(res.url())?.pathname === `/api/frame/types/${info.slug}/create`),
+    page.waitForResponse((res) => res.ok() && createdConversation(res, info.slug) !== null),
     click(),
   ]);
-  const created = parseCreateResponse(await response.json());
+  const created = createdConversation(response, info.slug);
   await page.goto(artifactUrl(created.projectId, null, created.chatId), { waitUntil: 'domcontentloaded' });
   return created;
 }

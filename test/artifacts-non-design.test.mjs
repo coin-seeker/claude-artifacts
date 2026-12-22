@@ -81,8 +81,12 @@ for (const [key, label] of [['doc', '문서'], ['sheet', '스프레드시트'], 
     t.after(() => { delete globalThis.document; });
     const page = { goto: async (url) => urls.push(url), evaluate: async (fn, input) => fn(input), url: () => info.isLiveContent ? 'https://claude.ai/artifact/short' : chat,
       waitForResponse: async (match) => {
-        const response = { request: () => ({ method: () => 'POST' }), url: () => `https://claude.ai/api/frame/types/${info.slug}/create?org=test`,
-          json: async () => ({ artifact_uuid: projectId, chat_uuid: chatId }) };
+        const post = (url, body) => ({ ok: () => true, url: () => url, request: () => ({ method: () => 'POST', postData: () => JSON.stringify(body) }) });
+        const chats = 'https://claude.ai/api/organizations/org/chat_conversations';
+        const body = { uuid: chatId, started_with_artifact: { artifact_uuid: projectId, type_id: info.slug } };
+        assert.equal(match(post(`https://claude.ai/api/frame/types/${info.slug}/create?org=test`, { title: 'Untitled' })), false);
+        assert.equal(match(post(chats, { ...body, started_with_artifact: { artifact_uuid: projectId, type_id: 'other' } })), false);
+        const response = post(chats, body);
         assert.ok(match(response));
         return response;
       } };

@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { pickThumbnailDocument, writeThumbnail } from '../src/artifacts/thumbnail.mjs';
+import { pickThumbnailDocument, writeThumbnail, writeListedThumbnail } from '../src/artifacts/thumbnail.mjs';
 
 test('Given dc, index and plain HTML, when picking, then the dashboard representative order wins', () => {
   assert.equal(pickThumbnailDocument(['b.html', 'index.html', 'z/Main.dc.html', 'A.dc.html']), 'A.dc.html');
@@ -60,4 +60,17 @@ test('Given no HTML document, when writing, then nothing renders and null is ret
   });
   assert.equal(actual, null);
   assert.equal(rendered, false);
+});
+
+test('Given a listed picture, when pulling a 3D Build, then it becomes the thumbnail; without one a stale file goes', async (t) => {
+  const dir = await root(t);
+  const design = { projectId: 'one', typeSlug: 'slug' };
+  const rows = [{ id: 'other', thumbnail_url: 'https://frame/other' }, { id: 'one', thumbnail_url: 'https://frame/one' }];
+  const deps = { frameRequest: async (_scope, _method, url) => { assert.match(url, /&type=slug&/); return { artifacts: rows }; },
+    fetchFileBytes: async (url) => { assert.equal(url, 'https://frame/one'); return Buffer.from('jpeg'); } };
+  assert.equal(await writeListedThumbnail({}, dir, design, deps), path.join(dir, '.thumbnail'));
+  assert.equal(await readFile(path.join(dir, '.thumbnail'), 'utf8'), 'jpeg');
+  rows.pop();
+  assert.equal(await writeListedThumbnail({}, dir, design, deps), null);
+  assert.equal(existsSync(path.join(dir, '.thumbnail')), false);
 });

@@ -13,9 +13,13 @@ export async function getManifest(scoped, id, overrides = {}) {
   return { ver: raw.ver, assetToken: raw.assetToken, title: raw.title, updatedAt: new Date(raw.updated_at).toISOString(), files: raw.files };
 }
 
+// The 3D app rewrites its own share picture whenever someone opens the artifact, an export included
+// (measured 2026-12-22). Counting it would make every pull look like a new version.
+const VIEWER_CARD = /^project\/card\/[0-9a-f]{32}\.txt$/;
+
 /** @param {readonly ManifestFile[]} files */
 export function projectFiles(files) {
-  return files.filter((file) => file.path.startsWith('project/')).map((file) => ({ ...file, rel: file.path.slice('project/'.length) }));
+  return files.filter((file) => file.path.startsWith('project/') && !VIEWER_CARD.test(file.path)).map((file) => ({ ...file, rel: file.path.slice('project/'.length) }));
 }
 
 /** @param {readonly ManifestFile[]} files */

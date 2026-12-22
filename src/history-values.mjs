@@ -41,3 +41,13 @@ export function firstText(...values) {
   }
   return null;
 }
+
+// Docs and Sheets publish no project files, so their version is read from an export. XLSX holds every sheet and
+// is byte-stable across exports; CSV is the active sheet only, and adding a sheet moved neither the CSV nor
+// updatedAt (all measured 2026-12-22). DOCX bytes are never used.
+export function liveHashSource(artifactType, exports, updatedAt) {
+  const pick = (format) => exports.filter((file) => file.format === format);
+  const files = pick(artifactType === 'doc' ? 'md' : 'xlsx');
+  if (files.length) return { files };
+  return { files: artifactType === 'sheet' ? pick('csv') : [], updatedAt };
+}

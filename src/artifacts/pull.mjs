@@ -8,20 +8,18 @@ import { DEFAULT_OUT } from '../pull.mjs';
 import { getManifest, artifactSignature } from './manifest.mjs';
 import { loadArtifactAssets, rewriteArtifactBlobs } from './assets.mjs';
 import { canonicalMapKey } from '../preview-assets.mjs';
-import { writeThumbnail } from './thumbnail.mjs';
+import { writeThumbnail, writeListedThumbnail } from './thumbnail.mjs';
 import { exportArtifact, exportFormats } from './export.mjs';
 import { isLiveContent } from './types.mjs';
+import { liveHashSource } from '../history-values.mjs';
 
 const exec = promisify(execFile);
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 async function liveSignature(root, exports, { artifactType, updatedAt }) {
-  const text = exports.filter((file) => file.format === (artifactType === 'doc' ? 'md' : 'csv'));
-  if (!text.length) return digest(`updatedAt:${updatedAt}`);
-  const parts = [];
-  for (const file of text) parts.push(`${file.path}:${digest(await readFile(path.join(root, file.path)))}`);
-  // CSV represents only the active sheet (2026-12-22). Include changes to the rest of the workbook.
-  if (artifactType === 'sheet') parts.push(`updatedAt:${updatedAt}`);
+  const { files, updatedAt: stamp } = liveHashSource(artifactType, exports, updatedAt);
+  const parts = stamp ? [`updatedAt:${stamp}`] : [];
+  for (const file of files) parts.push(`${file.path}:${digest(await readFile(path.join(root, file.path)))}`);
   return digest(parts.sort().join('\n'));
 }
 
@@ -70,7 +68,9 @@ export async function pullArtifact(scoped, design, outDir = DEFAULT_OUT, options
   }
   // Not listed in `files`: revision snapshots hash `files`, and a re-rendered image would mint a
   // new revision on every pull of unchanged content.
-  const thumbnail = await (options.writeThumbnail || writeThumbnail)(root, written);
+  const thumbnail = artifactType === '3d'
+    ? await (options.writeListedThumbnail || writeListedThumbnail)(scoped, root, design, options)
+    : await (options.writeThumbnail || writeThumbnail)(root, written);
   const signature = !files.length && isLiveContent(artifactType)
     ? await liveSignature(root, exportedFiles, { artifactType, updatedAt: manifest.updatedAt }) : artifactSignature(manifest.files);
   return {

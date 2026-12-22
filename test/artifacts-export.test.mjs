@@ -19,7 +19,7 @@ function fixture(t, artifactType, { useDom = false } = {}) {
   const design = { projectId: 'id', name: 'sample', artifactType, typeSlug: 'slug' };
   const files = ['doc', 'sheet'].includes(artifactType) ? [] : [{ path: 'project/design.json', sha256: 'hash' }];
   const manifest = { files, updatedAt: '2026-12-22T00:00:00Z' };
-  const deps = { session, writeThumbnail: async () => null, getManifest: async () => manifest, fetchFileBytes: async () => Buffer.from('{}'),
+  const deps = { session, writeThumbnail: async () => null, writeListedThumbnail: async () => null, getManifest: async () => manifest, fetchFileBytes: async () => Buffer.from('{}'),
     withOperationPage: async (target, fn) => { assert.equal(target, session); calls.push('page'); return fn(page); },
     captureFormat: async (_, format) => {
       calls.push(format);
@@ -59,8 +59,8 @@ test('a failed format is isolated, and gaining a first viewable export mints a r
   assert.ok(f.snapshot(await f.pull()));
 });
 
-for (const [key, text, binary] of [['doc', 'md', 'docx'], ['sheet', 'csv', 'xlsx']]) {
-  test(`${key} revisions only change with deterministic text, not ${binary}`, async (t) => {
+for (const [key, text, binary] of [['doc', 'md', 'docx'], ['sheet', 'xlsx', 'csv']]) {
+  test(`${key} revisions only change with ${text}, not ${binary}`, async (t) => {
     const f = fixture(t, key);
     f.bytes[text] = '\uFEFFfirst';
     const first = await f.pull();
@@ -85,6 +85,15 @@ for (const [key, text, binary] of [['doc', 'md', 'docx'], ['sheet', 'csv', 'xlsx
     assert.deepEqual(f.calls, []);
   });
 }
+
+test('a sheet without its XLSX falls back to the CSV and the update time', async (t) => {
+  const f = fixture(t, 'sheet');
+  const pull = () => f.pull({ exports: ['csv'] });
+  assert.ok(f.snapshot(await pull()));
+  assert.equal(f.snapshot(await pull()), null);
+  f.manifest.updatedAt = '2026-12-22T00:00:01Z';
+  assert.ok(f.snapshot(await pull()));
+});
 
 test('slides hashes exclude both binary exports', async (t) => {
   const f = fixture(t, 'slides');
@@ -139,6 +148,26 @@ test('DOM export uses Korean controls, a nested font picker and the iframe downl
   const result = await f.pull({ formatTimeoutMs: 1500 });
   assert.deepEqual(result.exportedFiles.map((item) => item.format), ['pptx', 'pdf']);
   assert.deepEqual(clicks, ['공유', '내보내기', 'PowerPoint', '기본 글꼴', '공유', '내보내기', 'PDF', '다운로드']);
+});
+
+test('a leftover print guide on top does not hide the next export dialog', async (t) => {
+  const f = fixture(t, '3d', { useDom: true });
+  const queue = [];
+  const button = (label, click = () => {}) => ({ innerText: label, getClientRects: () => [1], getAttribute: () => null, click });
+  const main = { querySelectorAll: () => ['공유', '내보내기', 'STEP (CAD)'].map((label) => button(label)) };
+  const dialog = (text, buttons) => ({ ...button(text), querySelectorAll: () => buttons });
+  const child = { querySelectorAll: () => [
+    dialog('Export all parts as 3MF', [button('Download', () => queue.push({ name: 'old.3mf', blob: new Blob(['x']) }))]),
+    dialog('Export all parts as STEP', [button('Download', () => queue.push({ name: 'cube.step', blob: new Blob(['step']) }))]),
+    dialog('How to print', [button('Done')]),
+  ] };
+  const frame = (document, captures) => ({ evaluate: async (fn, arg) => runInNewContext(`(${fn})(arg)`, { document, window: { __artifactExports: captures }, arg, btoa }) });
+  Object.assign(f.page, frame(main, []));
+  const inner = frame(child, queue);
+  f.page.frames = () => [f.page, inner];
+  f.page.mainFrame = () => f.page;
+  const result = await f.pull({ exports: ['step'], formatTimeoutMs: 1500 });
+  assert.deepEqual(result.exportedFiles.map((item) => item.path), ['exports/cube.step']);
 });
 
 test('binary assets remain byte-identical even with apparent blob references', () => {

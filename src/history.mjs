@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { expandHome } from './helpers.mjs';
 import { designBackend } from './backend.mjs';
-import { text, flag, firstText, manifestDigests, aggregateHash, hasViewableExport } from './history-values.mjs';
+import { text, flag, firstText, manifestDigests, aggregateHash, hasViewableExport, liveHashSource } from './history-values.mjs';
 import { currentAccount } from './accounts.mjs';
 
 export const HISTORY_SCHEMA_VERSION = 1;
@@ -287,15 +287,14 @@ export function snapshotForToolCall({ tool, args, result, error = null } = {}) {
   if (pullKindOf(tool, safeArgs) !== 'default') return null;
   const live = !result.files?.length && ['doc', 'sheet'].includes(result.artifactType);
   const extraFiles = result.exportedFiles ?? [];
-  const hashFiles = live ? extraFiles.filter((file) => file.format === (result.artifactType === 'doc' ? 'md' : 'csv')) : undefined;
+  const source = live ? liveHashSource(result.artifactType, extraFiles, result.remoteUpdatedAt) : undefined;
   return snapshotRevision({
     // Same precedence as buildToolEvent: the directory name must match the event's projectId
     // or the viewer cannot find the revisions of the project it is showing.
     projectId: firstText(safeArgs.projectId, result.projectId, result.project?.projectId),
     dir: result.dir,
     files: result.files,
-    extraFiles, hashFiles,
-    hashUpdatedAt: live && (!hashFiles.length || result.artifactType === 'sheet') ? result.remoteUpdatedAt : undefined,
+    extraFiles, hashFiles: source?.files, hashUpdatedAt: source?.updatedAt,
     errors: result.errors,
   });
 }

@@ -56,6 +56,9 @@ async function setMenuOpen(page, trigger, open) {
     const state = await triggerState(page, trigger);
     if (!state) throw new Error(`Composer control unavailable: ${trigger.selector}`);
     if (state.expanded === open) return;
+    // Another tab in front stops this one from drawing. A menu that never drew its first frame stays in its
+    // opening state (data-starting-style) and ignores the closing click (measured 2026-12-22, two parallel creates).
+    if (attempt > 0) await page.bringToFront?.();
     await domClick(page, trigger);
     await delay(400);
   }

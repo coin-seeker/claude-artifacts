@@ -420,8 +420,8 @@ starting with `.`). A pull whose content hash and completeness both match the pr
 and reports `revision: null`, meaning "unchanged — the previous revision is still current". Snapshot
 failures are non-fatal in the same way: `revision: null` plus an stderr warning, pull success preserved.
 Each snapshot copies project files and current exports, but only project files determine its hash.
-For fileless Docs and Sheets, Markdown or CSV determines the hash instead; a missing text export
-falls back to the manifest update time. Sheets include the update time alongside the active-sheet CSV.
+For fileless Docs and Sheets, the Markdown or XLSX export determines the hash instead (XLSX holds every
+sheet). A missing export falls back to the manifest update time, plus the active-sheet CSV for Sheets.
 Acquiring a first viewable export also creates a revision, even with unchanged source files.
 Every successful MCP `artifact_pull` JSON response includes `revision` (string or null),
 without changing the result recorded in history. Custom-dir and zip pulls return null;

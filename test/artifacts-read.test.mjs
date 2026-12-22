@@ -32,6 +32,9 @@ test('Given mixed manifest files, when signing, then only sorted stripped projec
   assert.equal(artifactSignature(files), expected);
   assert.equal(artifactSignature([]), 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
   assert.deepEqual(projectFiles(files).map((file) => file.rel), ['z.html', 'a.png']);
+  const card = { path: `project/card/${'a'.repeat(32)}.txt`, sha256: 'viewer' };
+  assert.equal(artifactSignature([...files, card]), expected);
+  assert.equal(projectFiles([{ path: 'project/card/notes.txt', sha256: 'x' }]).length, 1);
 });
 
 test('Given ambiguous paths, when resolving, then exact paths take precedence over project paths', () => {

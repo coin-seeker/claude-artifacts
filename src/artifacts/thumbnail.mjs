@@ -1,8 +1,10 @@
-import { renameSync, rmSync } from 'node:fs';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { logEvent } from '../log.mjs';
 import { renderProjectToPng } from '../preview-render.mjs';
+import { frameRequest } from './api.mjs';
+import { fetchFileBytes } from './manifest.mjs';
 
 // claude.ai shipped a `.thumbnail` beside standalone pulls; artifacts pulls have none, so the
 // dashboard feed fell back to a live frame per tile. This renders the same static picture.
@@ -55,6 +57,32 @@ export async function writeThumbnail(root, assets, { browser, render = renderPro
     rmSync(tmp, { force: true });
     rmSync(target, { force: true });
     logEvent('artifacts.thumbnail_failed', { root, error: String(error?.message || error) });
+    return null;
+  }
+}
+
+/**
+ * Best-effort: 3D Builds have no HTML to render, but the artifact list links claude.ai's own picture of the
+ * model (measured 2026-12-22). The link carries a token, so it is used here and never returned or logged.
+ */
+export async function writeListedThumbnail(scoped, root, { projectId, typeSlug }, overrides = {}) {
+  const target = path.join(root, THUMBNAIL_NAME);
+  const tmp = `${target}.jpg`;
+  try {
+    const query = typeSlug ? `&type=${encodeURIComponent(typeSlug)}` : '';
+    const list = await (overrides.frameRequest ?? frameRequest)(scoped, 'GET', `/api/frame/artifacts?rel=mine${query}&limit=100`);
+    const url = list?.artifacts?.find((item) => item.id === projectId)?.thumbnail_url;
+    if (!url) {
+      rmSync(target, { force: true });
+      return null;
+    }
+    writeFileSync(tmp, await (overrides.fetchFileBytes ?? fetchFileBytes)(url, overrides.fetchImpl));
+    renameSync(tmp, target);
+    return target.normalize('NFC');
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    rmSync(target, { force: true });
+    logEvent('artifacts.thumbnail_failed', { root, error: error?.name, status: error?.status });
     return null;
   }
 }

@@ -53,9 +53,12 @@ async function readCapture(format) {
 }
 
 // Korean UI measured 2026-12-22; English controls are unverified best-effort fallbacks.
-function clickControl({ pattern, dialog = false, dismiss = false }) {
+function clickControl({ pattern, dialog, dismiss = false }) {
   const visible = (element) => element.getClientRects().length && !element.disabled && element.getAttribute('aria-disabled') !== 'true';
-  const root = dialog ? [...document.querySelectorAll('[role=dialog],dialog')].filter(visible).at(-1) : document;
+  // After a print format the 3D app leaves "How to print" on top of the next export dialog (2026-12-22),
+  // so prefer the dialog that names this format over the topmost one.
+  const dialogs = dialog ? [...document.querySelectorAll('[role=dialog],dialog')].filter(visible) : [];
+  const root = dialog ? dialogs.find((element) => element.innerText.includes(dialog)) ?? dialogs.at(-1) : document;
   if (!root) return false;
   const target = [...root.querySelectorAll('button,[role^=menuitem]')].find((element) => {
     if (!visible(element)) return false;
@@ -93,7 +96,7 @@ async function captureFormat(page, format, signal) {
       if (capture) return capture;
       if (!confirmed && frame !== page.mainFrame()) {
         signal.throwIfAborted();
-        confirmed = await frame.evaluate(clickControl, { pattern: '^(다운로드|Download)', dialog: true }).catch(() => false);
+        confirmed = await frame.evaluate(clickControl, { pattern: '^(다운로드|Download)', dialog: labels[format] }).catch(() => false);
       }
     }
     return null;
