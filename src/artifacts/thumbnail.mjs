@@ -70,6 +70,7 @@ export async function writeListedThumbnail(scoped, root, { projectId, typeSlug }
   const tmp = `${target}.jpg`;
   try {
     const query = typeSlug ? `&type=${encodeURIComponent(typeSlug)}` : '';
+    // One page is enough: this pull just opened the artifact, which moves it to the top of the list.
     const list = await (overrides.frameRequest ?? frameRequest)(scoped, 'GET', `/api/frame/artifacts?rel=mine${query}&limit=100`);
     const url = list?.artifacts?.find((item) => item.id === projectId)?.thumbnail_url;
     if (!url) {

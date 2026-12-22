@@ -83,13 +83,13 @@ for (const [label, entry, hidden] of [
   ['invalid', { pendingCreateAt: 'invalid' }, false],
   ['other account', { pendingCreateAt: '2026-10-15T00:00:00.001Z', account: 'sub' }, false],
 ]) {
-  test(`Given a ${label} pending create, when listing, then visibility and over-fetch respect the rollback window`, async () => {
+  test(`Given a ${label} pending create, when listing, then visibility respects the rollback window`, async () => {
     const paths = []; // Given
     const deps = { ...listingDeps, now: () => Date.parse('2026-10-15T00:10:00Z'), readIndex: () => ({ byArtifact: { old: entry } }),
       frameRequest: async (...args) => { paths.push(args[2]); return listingDeps.frameRequest(...args); } };
     const result = await listDesigns(scoped, { limit: 1 }, deps); // When
     assert.deepEqual(result.map(({ projectId }) => projectId), [hidden ? 'new' : 'old']); // Then
-    assert.equal(new URL(paths[0], 'https://fixture').searchParams.get('limit'), hidden ? '2' : '1');
+    assert.equal(new URL(paths[0], 'https://fixture').searchParams.get('limit'), '100'); // typed lists always ask for a full window
   });
 }
 test('Given a pending create and a design system, when listing with default limit, then over-fetch hides only the design', async () => {

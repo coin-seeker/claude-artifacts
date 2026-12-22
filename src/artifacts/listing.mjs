@@ -42,6 +42,28 @@ export function listDesigns(scoped, args = {}, overrides = {}) {
   return listArtifacts(scoped, { type: 'design', ...args }, overrides);
 }
 
+const MAX_LIST_PAGES = 50;
+
+// With a type filter the server scans a bounded window per page, so a page can hold fewer rows than asked, even
+// none, and still name a next page (measured 2026-12-22). Reading only the first one would hide older artifacts.
+async function listRows(scoped, wanted, filter, deps) {
+  const rows = [];
+  // The window grows with the limit, so a small typed request would crawl.
+  const size = filter ? Math.max(100, wanted) : wanted;
+  let token = null;
+  for (let page = 0; page < MAX_LIST_PAGES; page++) {
+    const cursor = token ? `&page_token=${encodeURIComponent(token)}` : '';
+    const response = await deps.frameRequest(scoped, 'GET', `/api/frame/artifacts?rel=mine&limit=${size}${filter}${cursor}`);
+    if (!Array.isArray(response?.artifacts)) throw new TypeError('Invalid artifacts listing');
+    rows.push(...response.artifacts);
+    const next = response.next_page_token;
+    if (rows.length >= wanted || !next || next === token) return rows;
+    token = next;
+  }
+  // Callers treat an absent row as deleted, so an unfinished scan must not look like a full list.
+  throw new Error(`Artifact list did not finish within ${MAX_LIST_PAGES} pages`);
+}
+
 export async function listArtifacts(scoped, { type = 'all', limit, includeDesignSystems = false } = {}, overrides = {}) {
   const deps = { ...READ_DEPS, ...overrides };
   const selected = type === 'all' ? null : type === 'design'
@@ -53,8 +75,7 @@ export async function listArtifacts(scoped, { type = 'all', limit, includeDesign
     return (entry.account ?? 'main') === currentAccount() && Number.isFinite(t) && deps.now() - t < PENDING_CREATE_TTL_MS;
   }).map(([id]) => id));
   const filter = selected ? `&type=${encodeURIComponent(selected.slug)}` : '';
-  const response = await deps.frameRequest(scoped, 'GET', `/api/frame/artifacts?rel=mine&limit=${(listLimit(limit) ?? 100) + pending.size}${filter}`);
-  if (!Array.isArray(response?.artifacts)) throw new TypeError('Invalid artifacts listing');
+  const rows = await listRows(scoped, (listLimit(limit) ?? 100) + pending.size, filter, deps);
   let frames = [];
   try {
     const views = await deps.frameRequest(scoped, 'GET', '/api/frame/frames?thumb=1&limit=60');
@@ -64,7 +85,7 @@ export async function listArtifacts(scoped, { type = 'all', limit, includeDesign
     if (!(error instanceof Error)) throw error;
   }
   const viewed = new Map(frames.map((frame) => [frame.slug, toIso(frame.last_viewed_at)]));
-  const designs = response.artifacts.filter((item) => !pending.has(item.id) && (!selected || !item.type_slug || item.type_slug === selected.slug)).map((item) => {
+  const designs = rows.filter((item) => !pending.has(item.id) && (!selected || !item.type_slug || item.type_slug === selected.slug)).map((item) => {
     if (typeof item.id !== 'string' || typeof item.title !== 'string') throw new TypeError('Invalid Design listing item');
     const updatedAt = toIso(item.updated_at);
     const lastViewed = viewed.get(item.id);

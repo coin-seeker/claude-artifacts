@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { artifactsList, artifactsTypes } from '../src/artifacts/read-tools.mjs';
 import { resolveArtifactType } from '../src/artifacts/types.mjs';
-import { resolveDesign } from '../src/artifacts/listing.mjs';
+import { listArtifacts, resolveDesign } from '../src/artifacts/listing.mjs';
 import { IMPL } from '../src/tools.mjs';
 
 const titles = ['3D Builds', 'Android widget', 'Data', 'Design', 'Design System', 'Docs', 'Science file', 'Sheets', 'Slides', 'Whiteboard', 'Widgets'];
@@ -82,4 +82,20 @@ test('an artifact outside the newest 100 is still recognised by its per-type lis
     listArtifacts: async (_scope, { type }) => { asked.push(type); return type === '3d' ? [{ projectId: 'old', name: 'Old', artifactType: '3d' }] : []; } };
   assert.equal((await resolveDesign({}, { projectId: 'old' }, deps)).artifactType, '3d');
   assert.deepEqual(asked, ['all', '3d']);
+});
+
+test('a typed list follows short and empty pages, and refuses to pass off an unfinished scan as complete', async () => {
+  const row = (id) => ({ id, title: id, rel: 'mine' });
+  const pages = { '': { artifacts: [], next_page_token: 'a' }, a: { artifacts: [row('one')], next_page_token: 'b' }, b: { artifacts: [row('two'), row('three')] } };
+  const asked = [];
+  const base = { readIndex: () => ({ byArtifact: {} }), now: Date.now, resolveArtifactType: async () => ({ key: '3d', slug: 'slug', title: '3D Builds' }) };
+  const frameRequest = async (_scope, _method, url) => {
+    if (url.includes('/frames?')) return { frames: [] };
+    asked.push(new URL(url, 'https://claude.ai').searchParams.get('page_token') ?? '');
+    return pages[asked.at(-1)];
+  };
+  assert.deepEqual((await listArtifacts(scoped, { type: '3d', limit: 2 }, { ...base, frameRequest })).map((item) => item.projectId), ['one', 'two']);
+  assert.deepEqual(asked, ['', 'a', 'b']);
+  let n = 0;
+  await assert.rejects(listArtifacts(scoped, { type: '3d' }, { ...base, frameRequest: async () => ({ artifacts: [], next_page_token: `t${n++}` }) }), /did not finish/);
 });
