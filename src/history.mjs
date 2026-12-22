@@ -21,7 +21,7 @@ const SUBMIT_TOOLS = new Set(['artifact_create', 'artifact_iterate', 'design_cre
 const FOLLOW_UP_TOOLS = new Set(['artifact_check', 'artifact_pull', 'design_check', 'design_pull']);
 
 // projectId -> attemptId of the newest create/iterate submission in THIS process, so a later
-// design_check/design_pull can be joined back to the prompt that started the generation.
+// artifact_check/artifact_pull can be joined back to the prompt that started the generation.
 const lastAttemptByProject = new Map();
 let seq = 0;
 
@@ -83,7 +83,7 @@ function summarizeResult(result) {
   const status = text(result.status);
   if (status !== null) summary.status = status;
   if (Array.isArray(result.files)) summary.files = result.files.length;
-  else if (Number.isInteger(result.fileCount)) summary.files = result.fileCount; // design_check includeFiles:false
+  else if (Number.isInteger(result.fileCount)) summary.files = result.fileCount; // artifact_check includeFiles:false
   if (Array.isArray(result.errors)) summary.errors = result.errors.length;
   for (const key of ['signature', 'remoteUpdatedAt', 'artifactType', 'typeSlug']) if (typeof result[key] === 'string') summary[key] = result[key];
   const url = text(result.url);
@@ -225,7 +225,7 @@ function previousMeta(projectRoot) {
   }
 }
 
-// Post-processing for a successful design_pull: copies the manifest into
+// Post-processing for a successful artifact_pull: copies the manifest into
 // `<CLAUDE_DESIGN_DIR>/.revisions/<projectId>/<revisionId>/`, which is a sibling of the pulled
 // tree so a snapshot can never recurse into itself. Returns the revisionId, or null when the
 // content is unchanged or the snapshot failed - the pull result is never affected either way.

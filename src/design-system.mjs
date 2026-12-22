@@ -47,10 +47,10 @@ export const DESIGN_SYSTEM_REASON_WITHOUT_OPT_OUT = 'withoutDesignSystemReason i
 const provided = (value) => value !== undefined && value !== null;
 const trimmed = (value) => (typeof value === 'string' ? value.trim() : '');
 
-// Gate for the two tools that can still attach a system (design_create, design_variants): grounding is
+// Gate for the two tools that can still attach a system (artifact_create, artifact_variants): grounding is
 // the default and skipping it has to be a deliberate, recorded decision. Callers run this before any
 // session, browser page, or project exists, so a refusal leaves the account untouched.
-// design_iterate is deliberately excluded: claude.ai hides the picker once a project holds a design,
+// artifact_iterate is deliberately excluded: claude.ai hides the picker once a project holds a design,
 // so there is nothing to choose there.
 export function assertDesignSystemChoice(args = {}) {
   const wantsSystem = provided(args.designSystem);

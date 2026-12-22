@@ -271,7 +271,7 @@ test('Given DS instances with a default slug, when listing systems, then default
 
 test('Given an unconfirmed delete, when calling, then session access is refused with the standalone gate', async () => {
   await assert.rejects(artifactsDelete({ projectId: 'id' }, { ensureSession: () => { throw new Error('session must not open'); } }), {
-    message: 'design_delete requires confirm: true. Only call this when the user explicitly asked to delete the project.',
+    message: 'artifact_delete requires confirm: true. Only call this when the user explicitly asked to delete the project.',
   });
 });
 

@@ -106,6 +106,6 @@ export async function artifactsAccounts(args = {}, overrides = {}) {
   const accounts = await Promise.all(names.map((account) => deps.probeAccount(account,
     { refresh: args.refresh === true, includeUsage: args.includeUsage !== false, explicit: args.account !== undefined, family }, deps)));
   return { serverVersion: SERVER_VERSION, checkedAt: new Date(deps.now()).toISOString(), model, thresholds: { autoSelect: config.autoSelect, ...config.thresholds },
-    // Auto-select off means design_create always uses main; the recommendation must agree.
+    // Auto-select off means artifact_create always uses main; the recommendation must agree.
     recommended: config.autoSelect ? accounts.find((item) => item.blocked.length === 0)?.account ?? null : 'main', accounts };
 }

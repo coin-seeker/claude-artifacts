@@ -134,7 +134,7 @@ export async function artifactsSystemList(_args = {}, overrides = {}) {
 }
 
 export async function artifactsDelete(args = {}, overrides = {}) {
-  if (args.confirm !== true) throw new Error('design_delete requires confirm: true. Only call this when the user explicitly asked to delete the project.');
+  if (args.confirm !== true) throw new Error('artifact_delete requires confirm: true. Only call this when the user explicitly asked to delete the project.');
   const projectId = requireString(args.projectId, 'projectId');
   const deps = { ...READ_DEPS, ...overrides };
   return onRpc(deps, async (scoped) => {

@@ -31,7 +31,7 @@ const FLOW_DEPS = {
 };
 
 // Unattended runs: switch the Cowork session to bypassPermissions as soon as the prompt lands, so tools
-// never stop the turn on a permission prompt. Failure only loses the head start — design_check still
+// never stop the turn on a permission prompt. Failure only loses the head start — artifact_check still
 // answers any prompt that appears (auto-approve.mjs).
 async function bypassPermissions(scoped, projectId, sessionId, deps) {
   if (!sessionId) return;
@@ -238,8 +238,8 @@ export async function artifactsVariants(args = {}, overrides = {}) {
   }
   const create = overrides.artifactsCreate ?? artifactsCreate;
   const preview = overrides.artifactsPreview ?? (async (input) => (await import('./preview.mjs')).artifactsPreview(input, overrides));
-  // Variants submit and return pending ids, like design_create(wait:false): blocking until every
-  // generation finished outlived the MCP client timeout in live QA. Poll each id with design_check;
+  // Variants submit and return pending ids, like artifact_create(wait:false): blocking until every
+  // generation finished outlived the MCP client timeout in live QA. Poll each id with artifact_check;
   // there is nothing to preview yet.
   return generateVariants({ ...args, preview: false }, { create: (input) => create({ ...input, type: args.type, wait: false }, overrides), preview, concurrency: overrides.concurrency });
 }
