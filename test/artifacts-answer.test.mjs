@@ -5,6 +5,7 @@ import { artifactsCheck } from '../src/artifacts/check.mjs';
 import { projectRequiredActions } from '../src/artifacts/turn.mjs';
 import { waitForArtifactTurn } from '../src/artifacts/generation-wait.mjs';
 import { buildToolEvent } from '../src/history.mjs';
+import { withRpcPage } from '../src/operation-pages.mjs';
 import { resolveAccountFor } from '../src/account-routing.mjs';
 import { ACCOUNTS, resolveAccount } from '../src/accounts.mjs';
 import { ARTIFACTS_IMPL } from '../src/tools.mjs';
@@ -181,7 +182,7 @@ test('overlapping answers reject before a second POST', async () => {
   assert.equal(f.posts.length, 1);
 });
 
-for (const status of [400, 500]) test(`HTTP ${status} echo stays private and only expired 400 maps to check`, async () => {
+for (const status of [400, 422]) test(`HTTP ${status} echo stays private and only expired 400 maps to check`, async () => {
   const failure = new ArtifactsHttpError(status, '/events', 'control_response_stale: Size? custom');
   const f = fixture({ failure });
   await assert.rejects(answer(args, f.deps), (error) => {
@@ -247,3 +248,56 @@ test('a stale question in an idle chat session is refused before any POST', asyn
   await assert.rejects(answer(args, f.deps), (error) => error.historyMessage === 'answer_invalid: not_pending' && /artifact_iterate/.test(error.message));
   assert.equal(f.posts.length, 0);
 });
+
+// The real page helper repeats its callback on a second page when the first one dies.
+function withRealPages(f) {
+  const tab = () => ({ url: () => 'https://claude.ai/chat', isClosed: () => false });
+  const tabs = [tab(), tab(), tab()];
+  f.deps.ensureSession = async () => ({ page: tabs[0], browser: { contexts: () => [{ pages: () => tabs }] } });
+  f.deps.withRpcPage = withRpcPage;
+  return f;
+}
+
+for (const [name, failure] of [['lost page', new Error('Target page, context or browser has been closed')],
+  ['timeout', new Error('signal timed out')], ['HTTP 502', new ArtifactsHttpError(502, '/events', 'Size? custom')]]) {
+  for (const stuck of [false, true]) test(`${name} during the POST never sends twice (still pending=${stuck})`, async () => {
+    const f = withRealPages(fixture({ chat: true, failure, stuck }));
+    const result = await answer(args, f.deps);
+    assert.equal(f.posts.length, 1);
+    assert.deepEqual([result.answered, result.confirmed, result.status],
+      stuck ? [false, false, 'awaiting_input'] : [true, true, 'generating']);
+    assert.deepEqual(f.monitors, stuck ? [] : [projectId]);
+    if (!stuck) return;
+    assert.equal(result.confirmationTimedOut, true);
+    const event = buildToolEvent({ tool, args, result });
+    assert.equal(event.result.problem, 'answer_delivery_unknown');
+    assert.doesNotMatch(JSON.stringify(event), privateText);
+  });
+}
+
+test('a page lost while waiting repeats the wait, never the answer', async () => {
+  const f = withRealPages(fixture({ chat: true }));
+  let waits = 0;
+  f.deps.waitForArtifactTurn = async () => {
+    waits += 1;
+    if (waits === 1) throw new Error('Target closed');
+    return { status: 'done', answered: false };
+  };
+  const result = await answer({ ...args, wait: true }, f.deps);
+  assert.deepEqual([waits, f.posts.length, result.status, result.answered], [2, 1, 'done', true]);
+});
+
+for (const failure of [new ArtifactsHttpError(502, '/chat', 'Size? custom'), new Error('network')]) {
+  test(`a failed wait (${failure.name}) keeps the confirmed answer and starts the monitor`, async () => {
+    const f = withRealPages(fixture({ chat: true }));
+    f.deps.waitForArtifactTurn = async () => { throw failure; };
+    const result = await answer({ ...args, wait: true }, f.deps);
+    assert.deepEqual([result.answered, result.confirmed, result.pending, result.status], [true, true, true, 'generating']);
+    assert.equal(f.posts.length, 1);
+    assert.deepEqual(f.monitors, [projectId]);
+    const event = buildToolEvent({ tool, args, result });
+    assert.equal(event.ok, true);
+    assert.equal(event.result.problem, 'answer_wait_failed');
+    assert.doesNotMatch(JSON.stringify([result.problem, event]), privateText);
+  });
+}

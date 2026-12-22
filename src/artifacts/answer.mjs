@@ -94,16 +94,26 @@ async function selectQuestion(session, { requestId, url, chat }, readEvents) {
   throw invalid('request_id', `Specify a matching requestId. Pending: ${options.join('; ')}. ${url}`);
 }
 
-async function sendAnswer(post, payload) {
-  try {
-    return await post({ events: [{ payload }] });
-  } catch (error) {
-    if (!(error instanceof ArtifactsHttpError) || error.status !== 400) throw error;
-    const code = error.message.match(/\bcontrol_response_(?:replayed|stale|unknown_request|historical_replay)\b/)?.[0];
-    if (!code) throw error;
-    throw Object.assign(new Error(`Question expired (${code}); run artifact_check before answering again`, { cause: error }),
-      { historyMessage: `answer_http_400: ${code}` });
-  }
+// Resolves to { receipt } or { uncertain }: a lost page, a timeout or a 5xx does not tell whether the server took
+// the answer. Only a definite refusal throws.
+async function sendAnswer(onPage, path, payload, deps) {
+  // withRpcPage runs its callback again on another page when a page dies, and the server accepts replays. The
+  // callback therefore never throws, so this POST can go out only once.
+  const { receipt, error } = await onPage(async (scoped) => {
+    try {
+      return { receipt: await deps.ccrRequest(scoped, `${path}/events`, 'POST', { events: [{ payload }] }) };
+    } catch (caught) {
+      return { error: caught };
+    }
+  });
+  if (!error) return { receipt };
+  if (error.name === 'NotLoggedInError') throw error;
+  if (!(error instanceof ArtifactsHttpError) || error.status >= 500) return { uncertain: true };
+  const code = error.status === 400
+    && error.message.match(/\bcontrol_response_(?:replayed|stale|unknown_request|historical_replay)\b/)?.[0];
+  if (!code) throw error;
+  throw Object.assign(new Error(`Question expired (${code}); run artifact_check before answering again`, { cause: error }),
+    { historyMessage: `answer_http_400: ${code}` });
 }
 
 async function confirmClearance(readSession, toolUseId, deps) {
@@ -123,7 +133,8 @@ async function confirmClearance(readSession, toolUseId, deps) {
   return false;
 }
 
-async function answerOnPage(scoped, args, deps) {
+// Reads only, apart from caching the workspace id, so a page retry may repeat all of it.
+async function prepareAnswer(scoped, args, deps) {
   const { projectId } = args;
   const surface = await deps.resolveArtifactSurface(scoped, projectId, deps);
   const { entry, sessionId, chatId } = surface;
@@ -136,40 +147,57 @@ async function answerOnPage(scoped, args, deps) {
     deps.updateEntry(projectId, { workspaceSessionId });
   }
   const path = `/v1/code/sessions/${encodeURIComponent(chat ? workspaceSessionId : sessionId)}`;
-  const readSession = () => deps.ccrRequest(scoped, path);
-  const { item, id } = await selectQuestion(await readSession(), { requestId: args.requestId, url, chat },
+  const { item, id } = await selectQuestion(await deps.ccrRequest(scoped, path), { requestId: args.requestId, url, chat },
     () => deps.ccrRequest(scoped, `${path}/events?limit=100`));
   const questions = item.input?.questions;
   const answers = normalizeAnswers(questions, args.answers);
   const toolUseId = item.tool_use_id;
-  const payload = {
-    type: 'control_response', uuid: deps.randomUUID(),
-    response: { subtype: 'success', request_id: id, response: {
-      toolUseID: toolUseId, behavior: 'allow', updatedInput: { questions, answers },
-      tool_name: 'AskUserQuestion', toolName: 'AskUserQuestion',
-    } },
+  return {
+    path, toolUseId, baseline: entry?.lastSubmitSignature, liveContent: isLiveContent(surface.artifactType),
+    base: {
+      backend: 'artifacts', projectId, surface: surface.surface, ...(chat ? { chatId, workspaceSessionId } : { sessionId }),
+      requestId: id, toolUseId, questionCount: questions.length, submitted: true, url,
+    },
+    payload: {
+      type: 'control_response', uuid: deps.randomUUID(),
+      response: { subtype: 'success', request_id: id, response: {
+        toolUseID: toolUseId, behavior: 'allow', updatedInput: { questions, answers },
+        tool_name: 'AskUserQuestion', toolName: 'AskUserQuestion',
+      } },
+    },
   };
-  // The server can accept replays. Never retry the POST, even if confirmation times out.
-  const receipt = await sendAnswer((body) => deps.ccrRequest(scoped, `${path}/events`, 'POST', body), payload);
+}
+
+async function answerOnce(onPage, args, deps) {
+  const { projectId } = args;
+  const { path, toolUseId, payload, baseline, liveContent, base } = await onPage((scoped) => prepareAnswer(scoped, args, deps));
+  const { receipt, uncertain } = await sendAnswer(onPage, path, payload, deps);
   const sent = receipt?.results?.[0];
-  const base = {
-    backend: 'artifacts', projectId, surface: surface.surface, ...(chat ? { chatId, workspaceSessionId } : { sessionId }),
-    requestId: id, toolUseId, questionCount: questions.length, submitted: true, url,
-    eventId: sent?.event_id ?? payload.uuid, sequenceNum: sent?.sequence_num ?? null,
-  };
-  if (!await confirmClearance(readSession, toolUseId, deps)) {
-    return { ...base, answered: true, confirmed: false, confirmationTimedOut: true, pending: false, status: 'awaiting_input',
-      problem: `answer_confirmation_timeout: control_response was accepted by server but pending question did not clear within ${deps.confirmTimeoutMs / 1000}s; poll artifact_check before retrying` };
+  const result = { ...base, eventId: sent?.event_id ?? payload.uuid, sequenceNum: sent?.sequence_num ?? null };
+  if (!await confirmClearance(() => onPage((scoped) => deps.ccrRequest(scoped, path)), toolUseId, deps)) {
+    const seconds = deps.confirmTimeoutMs / 1000;
+    return { ...result, answered: !uncertain, confirmed: false, confirmationTimedOut: true, pending: false, status: 'awaiting_input',
+      problem: uncertain
+        ? `answer_delivery_unknown: the request failed and the question was still pending after ${seconds}s; run artifact_check before answering again`
+        : `answer_confirmation_timeout: control_response was accepted by server but pending question did not clear within ${seconds}s; poll artifact_check before retrying` };
   }
+  const resumed = { ...result, answered: true, confirmed: true, pending: true, status: 'generating' };
   if (args.wait !== true) {
     deps.monitorUntilSettled(projectId);
-    return { ...base, answered: true, confirmed: true, pending: true, status: 'generating' };
+    return resumed;
   }
-  const settled = await deps.waitForArtifactTurn(scoped, {
-    projectId, baseline: entry?.lastSubmitSignature, liveContent: isLiveContent(surface.artifactType), timeoutMs: args.timeoutMs ?? 240_000,
-  }, deps);
+  let settled;
+  try {
+    settled = await onPage((scoped) => deps.waitForArtifactTurn(scoped, {
+      projectId, baseline, liveContent, timeoutMs: args.timeoutMs ?? 240_000,
+    }, deps));
+  } catch (error) {
+    // The answer is confirmed; only watching the turn failed.
+    deps.monitorUntilSettled(projectId);
+    return { ...resumed, problem: `answer_wait_failed: ${error?.name ?? 'Error'}; the answer was accepted, poll artifact_check` };
+  }
   if (settled.timedOut) deps.monitorUntilSettled(projectId);
-  return { ...base, ...settled, answered: true, confirmed: true };
+  return { ...result, ...settled, answered: true, confirmed: true };
 }
 
 export async function artifactsAnswer(args = {}, overrides = {}) {
@@ -184,7 +212,8 @@ export async function artifactsAnswer(args = {}, overrides = {}) {
   try {
     const deps = { ...ANSWER_DEPS, ...overrides };
     const session = await deps.ensureSession({ visible: false });
-    return await deps.withRpcPage(session, (page) => answerOnPage({ ...session, page }, { ...args, projectId }, deps));
+    const onPage = (fn) => deps.withRpcPage(session, (page) => fn({ ...session, page }));
+    return await answerOnce(onPage, { ...args, projectId }, deps);
   } catch (error) {
     // HTTP details and validation messages may quote the questions or answers.
     if (error instanceof Error) error.historyMessage ??= error instanceof ArtifactsHttpError ? `answer_http_${error.status}` : 'answer_failed';
