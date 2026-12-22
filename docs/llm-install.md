@@ -1,4 +1,4 @@
-# Install claude.design-mcp as a coding agent
+# Install claude-artifacts as a coding agent
 
 ## Rules for the agent
 
@@ -21,7 +21,7 @@ if [ ! -x "$CHROME" ]; then CHROME=$(command -v google-chrome || command -v goog
 test -f "$CHROME" && test -x "$CHROME" && printf 'Chrome: %s\n' "$CHROME"
 ```
 
-Expect Node.js v22 or later, Bun or npm, Git and an absolute Chrome executable path. If Chrome isn't found, ask for its location and verify it with `test -x` before continuing. Record a non-default path for `CLAUDE_DESIGN_CHROME`. Don't launch Chrome. Confirm the user has claude.ai Design access.
+Expect Node.js v22 or later, Bun or npm, Git and an absolute Chrome executable path. If Chrome isn't found, ask for its location and verify it with `test -x` before continuing. Record a non-default path for `CLAUDE_DESIGN_CHROME`. Don't launch Chrome. Confirm the user can open claude.ai Artifacts.
 
 These shell commands target macOS (`Darwin`, tested) and Linux (`Linux`, set the Chrome path). Check `test -x /usr/bin/zip` if the user needs design-system sync or ZIP pulls. Stop on other systems. Windows is untested.
 
@@ -30,8 +30,8 @@ These shell commands target macOS (`Darwin`, tested) and Linux (`Linux`, set the
 Use the user's chosen absolute directory if supplied. Otherwise use:
 
 ```bash
-DIR="$HOME/.local/share/mcp-servers/claude.design-mcp"
-REPO='https://github.com/coin-seeker/claude.design-mcp.git'
+DIR="$HOME/.local/share/mcp-servers/claude-artifacts"
+REPO='https://github.com/coin-seeker/claude-artifacts.git'
 if [ -e "$DIR" ]; then
   git -C "$DIR" rev-parse --show-toplevel
   git -C "$DIR" remote get-url origin
@@ -39,7 +39,7 @@ if [ -e "$DIR" ]; then
 fi
 ```
 
-Expect no output for a new directory. For an existing one, verify the repository root is exactly the chosen path, `origin` points to `coin-seeker/claude.design-mcp` on GitHub and the clean `main` branch tracks `origin/main`. Stop on a mismatch or local changes. Never delete or reset an existing directory.
+Expect no output for a new directory. For an existing one, verify the repository root is exactly the chosen path, `origin` points to `coin-seeker/claude-artifacts` on GitHub and the clean `main` branch tracks `origin/main`. Stop on a mismatch or local changes. Never delete or reset an existing directory.
 
 ## 3. Clone or update and install dependencies
 
@@ -94,7 +94,7 @@ else
 fi
 ```
 
-Expect a backup path for an existing file. Stop on failure. Record new files separately. Skip unchanged entries. Replace `/ABS/PATH/claude.design-mcp` with the actual value of `DIR`, not a literal variable or `~`. Use `command -v node` for the absolute executable if a client lacks the shell's PATH.
+Expect a backup path for an existing file. Stop on failure. Record new files separately. Skip unchanged entries. Replace `/ABS/PATH/claude-artifacts` with the actual value of `DIR`, not a literal variable or `~`. Use `command -v node` for the absolute executable if a client lacks the shell's PATH.
 
 The examples assume the default macOS Chrome path. **Only if `CHROME` differs**, use the alternate Claude Code command or add the indicated environment field inside the server entry, replacing `/ABS/CHROME` with the verified path.
 
@@ -121,7 +121,7 @@ Merge into `~/.codex/config.toml`. For non-default Chrome add `env = { CLAUDE_DE
 ```toml
 [mcp_servers.claude-artifacts]
 command = "node"
-args = ["/ABS/PATH/claude.design-mcp/src/server.mjs"]
+args = ["/ABS/PATH/claude-artifacts/src/server.mjs"]
 startup_timeout_sec = 30
 tool_timeout_sec = 360
 ```
@@ -139,7 +139,7 @@ V2 uses `mcp.servers`. Its 12-hour execution default is enough. The example sets
     "servers": {
       "claude-artifacts": {
         "type": "local",
-        "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"],
+        "command": ["node", "/ABS/PATH/claude-artifacts/src/server.mjs"],
         "timeout": { "execution": 360000 }
       }
     }
@@ -150,7 +150,7 @@ V2 uses `mcp.servers`. Its 12-hour execution default is enough. The example sets
 V1 uses the legacy `mcp.<name>` form. Raise the timeout to `360000` ms:
 
 ```json
-{ "mcp": { "claude-artifacts": { "type": "local", "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"], "enabled": true, "timeout": 360000 } } }
+{ "mcp": { "claude-artifacts": { "type": "local", "command": ["node", "/ABS/PATH/claude-artifacts/src/server.mjs"], "enabled": true, "timeout": 360000 } } }
 ```
 
 ### Cursor
@@ -158,7 +158,7 @@ V1 uses the legacy `mcp.<name>` form. Raise the timeout to `360000` ms:
 Merge into `~/.cursor/mcp.json`. For non-default Chrome add `"env": { "CLAUDE_DESIGN_CHROME": "/ABS/CHROME" }` alongside `args`.
 
 ```json
-{ "mcpServers": { "claude-artifacts": { "type": "stdio", "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
+{ "mcpServers": { "claude-artifacts": { "type": "stdio", "command": "node", "args": ["/ABS/PATH/claude-artifacts/src/server.mjs"] } } }
 ```
 
 ### Claude Desktop
@@ -166,7 +166,7 @@ Merge into `~/.cursor/mcp.json`. For non-default Chrome add `"env": { "CLAUDE_DE
 On macOS use `~/Library/Application Support/Claude/claude_desktop_config.json` (Settings > Developer > Edit Config). Prefer the absolute Node.js path from `which node`. For non-default Chrome add `"env": { "CLAUDE_DESIGN_CHROME": "/ABS/CHROME" }` alongside `args`.
 
 ```json
-{ "mcpServers": { "claude-artifacts": { "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
+{ "mcpServers": { "claude-artifacts": { "command": "node", "args": ["/ABS/PATH/claude-artifacts/src/server.mjs"] } } }
 ```
 
 ### Check the registration
@@ -180,7 +180,7 @@ Tell the user to restart their client (fully quit and reopen Claude Desktop) and
 Pause and ask the user to sign in personally. Give them this command with the real absolute path. For non-default Chrome, prefix it with `CLAUDE_DESIGN_CHROME="/ABS/CHROME"` using the actual executable path.
 
 ```bash
-node "/ABS/PATH/claude.design-mcp/src/server.mjs" login
+node "/ABS/PATH/claude-artifacts/src/server.mjs" login
 ```
 
 Alternatively, ask for explicit permission to call `artifact_login` from the configured client. It opens a visible window only if signed out and waits for the human. Leave all sign-in and verification to the user. Expect a masked account email on success. The server reuses the signed-in profile headlessly by default.

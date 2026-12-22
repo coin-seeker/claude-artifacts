@@ -1,8 +1,8 @@
 [English](README.md) | 한국어
 
-# Claude Artifacts MCP
+# claude-artifacts
 
-이 stdio MCP 서버와 CLI는 전용 Google Chrome 프로필, Chrome DevTools Protocol(CDP), `playwright-core`를 통해 [claude.ai의 아티팩트](https://claude.ai/artifacts)를 조작합니다. 본인의 claude.ai 계정으로 로그인하세요. 생성 작업은 해당 계정의 사용량에 반영됩니다.
+`claude-artifacts`는 3D 모델, 슬라이드, 문서, 스프레드시트, 디자인 등 Claude 아티팩트를 만들고 수정하고 내려받는 MCP 서버이자 CLI입니다. 전용 Google Chrome 프로필, Chrome DevTools Protocol(CDP), `playwright-core`를 통해 [claude.ai의 아티팩트](https://claude.ai/artifacts)를 조작합니다. 본인의 claude.ai 계정으로 로그인하세요. 생성 작업은 해당 계정의 사용량에 반영됩니다.
 
 **비공식 프로젝트입니다.** Anthropic과 제휴 관계가 없으며 Anthropic의 보증을 받지 않습니다. 실제 웹 앱의 화면이 바뀌면 자동화가 작동하지 않을 수 있습니다. Anthropic의 약관을 준수하고 본인의 책임하에 사용하세요.
 
@@ -16,10 +16,23 @@
 - 새 작업에 사용할 계정을 남은 사용량에 따라 자동으로 선택하거나 직접 지정할 수 있습니다.
 - MCP 클라이언트 없이도 CLI로 주요 작업을 실행할 수 있습니다.
 
+## 지원하는 아티팩트
+
+| `type` | 만드는 것 | 기본 내보내기 형식 |
+|---|---|---|
+| `3d` | 3D 모델 | STL, 3MF, STEP |
+| `slides` | 프레젠테이션 | PPTX, PDF |
+| `doc` | 문서 | Markdown, DOCX |
+| `sheet` | 스프레드시트 | 활성 시트 CSV(UTF-8 BOM 포함), XLSX |
+| `design`(기본값) | 웹·앱 디자인 | 없음. `artifact_pull`로 프로젝트 파일을 내려받습니다. |
+| `data`, `whiteboard` | 데이터 아티팩트, 화이트보드(실제 생성은 미검증) | 없음 |
+
+Claude는 3D 모델의 GLB 내보내기를 제공하지 않습니다. 문서와 시트에는 프로젝트 파일이 없으므로 `artifact_iterate`에 프롬프트를 보내 수정하세요.
+
 ## 요구 사항
 
 - Node.js 22 이상, Git, Bun(`bun.lock` 포함, 권장) 또는 npm이 필요합니다.
-- Google Chrome과 Design에 접근할 수 있는 claude.ai 계정이 필요합니다.
+- Google Chrome과 [아티팩트](https://claude.ai/artifacts)를 사용할 수 있는 claude.ai 계정이 필요합니다.
 - macOS에서 테스트했습니다. Chrome 기본 경로는 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`입니다.
 - Linux에서는 `CLAUDE_DESIGN_CHROME`에 Chrome 실행 파일 경로를 지정하세요. 디자인 시스템 동기화와 ZIP 다운로드에는 `/usr/bin/zip`이 필요합니다. Windows에서는 테스트하지 않았습니다.
 
@@ -28,16 +41,16 @@
 Claude Code, Codex, OpenCode, Cursor 등 코딩 에이전트에 아래 문구를 붙여 넣으세요. [설치 가이드](docs/llm-install.md)에 따라 로그인은 본인이 직접 진행합니다.
 
 ```text
-다음 가이드를 순서대로 따라 claude.design-mcp MCP 서버를 설치해 주세요.
-https://raw.githubusercontent.com/coin-seeker/claude.design-mcp/main/docs/llm-install.md
+다음 가이드를 순서대로 따라 claude-artifacts MCP 서버를 설치해 주세요.
+https://raw.githubusercontent.com/coin-seeker/claude-artifacts/main/docs/llm-install.md
 가이드에서 사람이 직접 해야 한다고 표시한 단계(claude.ai 로그인)에 들어가기 전에 제게 먼저 물어보세요.
 ```
 
 ## 직접 설치하기
 
 ```bash
-git clone https://github.com/coin-seeker/claude.design-mcp.git ~/.local/share/mcp-servers/claude.design-mcp
-cd ~/.local/share/mcp-servers/claude.design-mcp
+git clone https://github.com/coin-seeker/claude-artifacts.git ~/.local/share/mcp-servers/claude-artifacts
+cd ~/.local/share/mcp-servers/claude-artifacts
 bun install --frozen-lockfile
 pwd -P
 ```
@@ -48,12 +61,12 @@ npm을 사용한다면 Bun 명령 대신 `npm install`을 실행하세요. `play
 
 ## 클라이언트 설정
 
-`/ABS/PATH/claude.design-mcp`를 `pwd -P`로 확인한 절대 경로로 바꾸세요. 기존 설정에 항목을 추가한 뒤 클라이언트를 다시 시작하세요. Chrome 경로가 기본값과 다르면 [설치 가이드](docs/llm-install.md) 5단계를 참고하세요.
+`/ABS/PATH/claude-artifacts`를 `pwd -P`로 확인한 절대 경로로 바꾸세요. 기존 설정에 항목을 추가한 뒤 클라이언트를 다시 시작하세요. Chrome 경로가 기본값과 다르면 [설치 가이드](docs/llm-install.md) 5단계를 참고하세요.
 
 ### Claude Code
 
 ```bash
-claude mcp add --scope user --transport stdio claude-artifacts -- node /ABS/PATH/claude.design-mcp/src/server.mjs
+claude mcp add --scope user --transport stdio claude-artifacts -- node /ABS/PATH/claude-artifacts/src/server.mjs
 claude mcp list
 ```
 
@@ -64,7 +77,7 @@ claude mcp list
 ```toml
 [mcp_servers.claude-artifacts]
 command = "node"
-args = ["/ABS/PATH/claude.design-mcp/src/server.mjs"]
+args = ["/ABS/PATH/claude-artifacts/src/server.mjs"]
 startup_timeout_sec = 30
 tool_timeout_sec = 360
 ```
@@ -82,7 +95,7 @@ V2(`mcp.servers`): 기본 실행 제한 시간은 12시간입니다. 아래 예�
     "servers": {
       "claude-artifacts": {
         "type": "local",
-        "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"],
+        "command": ["node", "/ABS/PATH/claude-artifacts/src/server.mjs"],
         "timeout": { "execution": 360000 }
       }
     }
@@ -93,7 +106,7 @@ V2(`mcp.servers`): 기본 실행 제한 시간은 12시간입니다. 아래 예�
 V1(이전 형식 `mcp.<name>`):
 
 ```json
-{ "mcp": { "claude-artifacts": { "type": "local", "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"], "enabled": true, "timeout": 360000 } } }
+{ "mcp": { "claude-artifacts": { "type": "local", "command": ["node", "/ABS/PATH/claude-artifacts/src/server.mjs"], "enabled": true, "timeout": 360000 } } }
 ```
 
 ### Cursor
@@ -101,7 +114,7 @@ V1(이전 형식 `mcp.<name>`):
 `~/.cursor/mcp.json`:
 
 ```json
-{ "mcpServers": { "claude-artifacts": { "type": "stdio", "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
+{ "mcpServers": { "claude-artifacts": { "type": "stdio", "command": "node", "args": ["/ABS/PATH/claude-artifacts/src/server.mjs"] } } }
 ```
 
 ### Claude Desktop
@@ -109,7 +122,7 @@ V1(이전 형식 `mcp.<name>`):
 macOS에서 `~/Library/Application Support/Claude/claude_desktop_config.json`을 열거나 Settings > Developer > Edit Config를 선택하세요.
 
 ```json
-{ "mcpServers": { "claude-artifacts": { "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
+{ "mcpServers": { "claude-artifacts": { "command": "node", "args": ["/ABS/PATH/claude-artifacts/src/server.mjs"] } } }
 ```
 
 앱이 Node.js를 찾지 못하면 `node`를 `which node`로 확인한 절대 경로로 바꾸세요. 앱을 완전히 종료한 뒤 다시 실행하세요.
@@ -169,7 +182,7 @@ node src/server.mjs login
 3. `done`이 되면 `artifact_pull`을 호출해 `files`, `exportedFiles`, `exportErrors`를 각각 확인합니다.
 4. 같은 ID와 `wait: false`를 지정해 `artifact_iterate`로 수정 요청을 보내고 진행 상황을 다시 확인합니다.
 
-기본 내보내기 형식은 3D는 STL/3MF/STEP, 슬라이드는 PPTX/PDF, 문서는 Markdown/DOCX, 시트는 활성 시트 CSV(UTF-8 BOM 포함)/XLSX입니다. 생략하려면 `exports: false`, 형식을 선택하려면 `exports: ["stl"]`을 지정하세요. [참조 문서](docs/reference.md)에서 리비전과 호환 별칭을 확인할 수 있습니다.
+[기본 내보내기](#지원하는-아티팩트)를 생략하려면 `exports: false`, 형식을 선택하려면 `exports: ["stl"]`을 지정하세요. [참조 문서](docs/reference.md)에서 리비전과 호환 별칭을 확인할 수 있습니다.
 
 ## CLI
 
@@ -185,6 +198,8 @@ node src/server.mjs pull <projectId> --export stl --export step
 ```
 
 ## 주요 환경 변수
+
+기존 프로필과 설정을 그대로 쓸 수 있도록 변수와 캐시 디렉터리에는 `CLAUDE_DESIGN_`, `claude-design-mcp` 이름을 유지합니다.
 
 | 변수 | 기본값과 용도 |
 |---|---|

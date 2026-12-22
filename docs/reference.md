@@ -1,4 +1,4 @@
-# Claude Artifacts MCP
+# claude-artifacts reference
 
 Version 0.26.0 registers `claude-artifacts` over stdio. It drives [Artifacts](https://claude.ai/artifacts)
 on your own account. Existing `design_*` names in older release notes remain callable aliases,
@@ -480,7 +480,7 @@ node src/server.mjs login    # opens Chrome once; log into claude.ai (session is
 Register as a local MCP (opencode example):
 
 ```json
-{ "mcp": { "claude-design": { "type": "local", "command": ["node", "/abs/path/claude.design-mcp/src/server.mjs"], "enabled": true } } }
+{ "mcp": { "claude-artifacts": { "type": "local", "command": ["node", "/abs/path/claude-artifacts/src/server.mjs"], "enabled": true } } }
 ```
 
 ## CLI

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "claude.design-mcp",
+      "name": "claude-artifacts",
       "dependencies": {
         "playwright-core": "^1.61.1",
       },

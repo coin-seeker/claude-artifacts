@@ -147,7 +147,7 @@ async function runCli(argv) {
   }
 }
 
-// realpath: a symlinked launch path (e.g. the old ~/workspace/claude.design-mcp) must still start the server.
+// realpath: a symlinked launch path must still start the server.
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   if (process.argv.slice(2).length) runCli(process.argv.slice(2));
   else runMcp();

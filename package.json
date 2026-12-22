@@ -1,13 +1,13 @@
 {
-  "name": "claude.design-mcp",
+  "name": "claude-artifacts",
   "version": "0.26.0",
   "license": "MIT",
   "private": true,
   "packageManager": "bun@1.4.4",
   "type": "module",
-  "description": "MCP that drives the real claude.ai/design web app (login, create, iterate, pull) through your logged-in Chrome over CDP + playwright-core.",
+  "description": "MCP server and CLI that create, refine and download claude.ai artifacts (3D, slides, docs, sheets, designs) through your logged-in Chrome over CDP + playwright-core.",
   "bin": {
-    "claude.design-mcp": "src/server.mjs"
+    "claude-artifacts": "src/server.mjs"
   },
   "worktreeGate": {
     "stages": ["check:syntax"]

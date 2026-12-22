@@ -1,8 +1,8 @@
 English | [한국어](README.ko.md)
 
-# Claude Artifacts MCP
+# claude-artifacts
 
-This stdio MCP server and CLI drive [Artifacts on claude.ai](https://claude.ai/artifacts) through a dedicated Google Chrome profile, the Chrome DevTools Protocol (CDP) and `playwright-core`. You sign in with your own account. Generation counts against your plan's usage.
+`claude-artifacts` is an MCP server and CLI for creating, refining and downloading Claude artifacts: 3D models, slides, documents, spreadsheets, designs and more. It drives [Artifacts on claude.ai](https://claude.ai/artifacts) through a dedicated Google Chrome profile, the Chrome DevTools Protocol (CDP) and `playwright-core`. You sign in with your own account. Generation counts against your plan's usage.
 
 **Unofficial:** This project isn't affiliated with or endorsed by Anthropic. Changes to the live web app can break the automation. Follow Anthropic's terms and use it at your own risk.
 
@@ -16,10 +16,23 @@ This stdio MCP server and CLI drive [Artifacts on claude.ai](https://claude.ai/a
 - Let the server choose an account based on available quota for new work, or specify an account yourself.
 - Run common tasks from the CLI without an MCP client.
 
+## Supported artifacts
+
+| `type` | Creates | Default exports |
+|---|---|---|
+| `3d` | 3D models | STL, 3MF, STEP |
+| `slides` | Presentations | PPTX, PDF |
+| `doc` | Documents | Markdown, DOCX |
+| `sheet` | Spreadsheets | CSV of the active sheet (UTF-8 BOM), XLSX |
+| `design` (default) | Web and app designs | None, `artifact_pull` downloads the project files |
+| `data`, `whiteboard` | Data artifacts and whiteboards (not tested live) | None |
+
+Claude doesn't offer GLB export for 3D models. Docs and Sheets have no project files, so edit them with prompts through `artifact_iterate`.
+
 ## Requirements
 
 - Node.js 22+, Git and either Bun (recommended, `bun.lock` included) or npm.
-- Google Chrome and a claude.ai account with Design access.
+- Google Chrome and a claude.ai account with access to [Artifacts](https://claude.ai/artifacts).
 - Tested on macOS. The default Chrome path is `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`.
 - On Linux, set `CLAUDE_DESIGN_CHROME` to the Chrome executable. Design-system sync and ZIP pulls require `/usr/bin/zip`. Windows is untested.
 
@@ -28,16 +41,16 @@ This stdio MCP server and CLI drive [Artifacts on claude.ai](https://claude.ai/a
 Paste this into Claude Code, Codex, OpenCode, Cursor or another coding agent. The [installation guide](docs/llm-install.md) leaves sign-in to you.
 
 ```text
-Install the claude.design-mcp MCP server for me by following this guide step by step:
-https://raw.githubusercontent.com/coin-seeker/claude.design-mcp/main/docs/llm-install.md
+Install the claude-artifacts MCP server for me by following this guide step by step:
+https://raw.githubusercontent.com/coin-seeker/claude-artifacts/main/docs/llm-install.md
 Ask me before any step the guide marks as a human step (signing in to claude.ai).
 ```
 
 ## Manual install
 
 ```bash
-git clone https://github.com/coin-seeker/claude.design-mcp.git ~/.local/share/mcp-servers/claude.design-mcp
-cd ~/.local/share/mcp-servers/claude.design-mcp
+git clone https://github.com/coin-seeker/claude-artifacts.git ~/.local/share/mcp-servers/claude-artifacts
+cd ~/.local/share/mcp-servers/claude-artifacts
 bun install --frozen-lockfile
 pwd -P
 ```
@@ -48,12 +61,12 @@ Run the [browser-free smoke test in step 4](docs/llm-install.md) with `DIR="$(pw
 
 ## Client configuration
 
-Replace `/ABS/PATH/claude.design-mcp` with the absolute path printed by `pwd -P`. Merge the entry into your existing config, then restart the client. For a non-default Chrome path, see step 5 of the [installation guide](docs/llm-install.md).
+Replace `/ABS/PATH/claude-artifacts` with the absolute path printed by `pwd -P`. Merge the entry into your existing config, then restart the client. For a non-default Chrome path, see step 5 of the [installation guide](docs/llm-install.md).
 
 ### Claude Code
 
 ```bash
-claude mcp add --scope user --transport stdio claude-artifacts -- node /ABS/PATH/claude.design-mcp/src/server.mjs
+claude mcp add --scope user --transport stdio claude-artifacts -- node /ABS/PATH/claude-artifacts/src/server.mjs
 claude mcp list
 ```
 
@@ -64,7 +77,7 @@ claude mcp list
 ```toml
 [mcp_servers.claude-artifacts]
 command = "node"
-args = ["/ABS/PATH/claude.design-mcp/src/server.mjs"]
+args = ["/ABS/PATH/claude-artifacts/src/server.mjs"]
 startup_timeout_sec = 30
 tool_timeout_sec = 360
 ```
@@ -82,7 +95,7 @@ V2 (`mcp.servers`): the default execution timeout is 12 hours. This example sets
     "servers": {
       "claude-artifacts": {
         "type": "local",
-        "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"],
+        "command": ["node", "/ABS/PATH/claude-artifacts/src/server.mjs"],
         "timeout": { "execution": 360000 }
       }
     }
@@ -93,7 +106,7 @@ V2 (`mcp.servers`): the default execution timeout is 12 hours. This example sets
 V1 (legacy `mcp.<name>`):
 
 ```json
-{ "mcp": { "claude-artifacts": { "type": "local", "command": ["node", "/ABS/PATH/claude.design-mcp/src/server.mjs"], "enabled": true, "timeout": 360000 } } }
+{ "mcp": { "claude-artifacts": { "type": "local", "command": ["node", "/ABS/PATH/claude-artifacts/src/server.mjs"], "enabled": true, "timeout": 360000 } } }
 ```
 
 ### Cursor
@@ -101,7 +114,7 @@ V1 (legacy `mcp.<name>`):
 `~/.cursor/mcp.json`:
 
 ```json
-{ "mcpServers": { "claude-artifacts": { "type": "stdio", "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
+{ "mcpServers": { "claude-artifacts": { "type": "stdio", "command": "node", "args": ["/ABS/PATH/claude-artifacts/src/server.mjs"] } } }
 ```
 
 ### Claude Desktop
@@ -109,7 +122,7 @@ V1 (legacy `mcp.<name>`):
 On macOS, open `~/Library/Application Support/Claude/claude_desktop_config.json` or choose Settings > Developer > Edit Config.
 
 ```json
-{ "mcpServers": { "claude-artifacts": { "command": "node", "args": ["/ABS/PATH/claude.design-mcp/src/server.mjs"] } } }
+{ "mcpServers": { "claude-artifacts": { "command": "node", "args": ["/ABS/PATH/claude-artifacts/src/server.mjs"] } } }
 ```
 
 If the app can't find Node.js, replace `node` with the absolute path from `which node`. Quit the app completely and relaunch it.
@@ -169,7 +182,7 @@ A visible Chrome window opens only if the dedicated profile is signed out. Sign 
 3. On `done`, call `artifact_pull` with the ID. Check `files`, `exportedFiles` and any `exportErrors` separately.
 4. Send feedback with `artifact_iterate` using the same ID and `wait: false`, then check again.
 
-Default exports: 3D → STL/3MF/STEP, Slides → PPTX/PDF, Docs → Markdown/DOCX, Sheets → active-sheet CSV (UTF-8 BOM)/XLSX. Set `exports: false` to skip or `exports: ["stl"]` to select formats. See [reference](docs/reference.md) for revision rules and compatibility aliases.
+Set `exports: false` to skip the [default exports](#supported-artifacts) or `exports: ["stl"]` to select formats. See [reference](docs/reference.md) for revision rules and compatibility aliases.
 
 ## CLI
 
@@ -185,6 +198,8 @@ node src/server.mjs pull <projectId> --export stl --export step
 ```
 
 ## Key environment variables
+
+The variables and cache directories keep their `CLAUDE_DESIGN_` and `claude-design-mcp` names so existing profiles and settings continue to work.
 
 | Variable | Default and purpose |
 |---|---|
