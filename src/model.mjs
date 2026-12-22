@@ -29,7 +29,7 @@ export function parseModelRequest(input) {
   return request;
 }
 
-export const DEFAULT_MODEL = 'fable-5.2';
+export const DEFAULT_MODEL = 'opus-5.6';
 
 export function resolveOptionalModel(model, overrides) {
   return parseModelRequest(model || readClaudeDesignDefaults(overrides).model);

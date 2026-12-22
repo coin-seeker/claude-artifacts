@@ -1,6 +1,6 @@
 {
   "name": "claude-artifacts",
-  "version": "0.26.0",
+  "version": "0.26.1",
   "license": "MIT",
   "private": true,
   "packageManager": "bun@1.4.4",

@@ -29,9 +29,9 @@ test('Given no explicit effort, when resolving for any family, then it defaults 
   assert.equal(resolveEffort(parseModelRequest('opus'), 'high'), 'high');
 });
 
-test('Given no explicit model, when resolving, then it defaults to Fable 5.2 with extra effort', () => {
+test('Given no explicit model, when resolving, then it defaults to Opus 5.6 with extra effort', () => {
   const request = resolveOptionalModel();
-  assert.deepEqual(request, { family: 'fable', version: '5.2' });
+  assert.deepEqual(request, { family: 'opus', version: '5.6' });
   assert.equal(resolveEffort(request), 'extra');
 });
 

@@ -43,10 +43,10 @@ test('dashboard changes take effect on the next request without reloading the mo
 });
 
 for (const contents of [undefined, '{', '{}', 'null']) {
-  test(`missing or corrupt settings (${contents}) fall back to Fable 5.2 and extra`, () => {
+  test(`missing or corrupt settings (${contents}) fall back to Opus 5.6 and extra`, () => {
     if (contents !== undefined) writeFileSync(file, contents);
     const request = resolveOptionalModel();
-    assert.deepEqual(request, { family: 'fable', version: '5.2' });
+    assert.deepEqual(request, { family: 'opus', version: '5.6' });
     assert.equal(resolveEffort(request), 'extra');
   });
 }
@@ -55,7 +55,7 @@ for (const model of ['opus', 'anthropic/claude-opus', 'anthropic/claude-opus-5.5
   test(`invalid stored model ${JSON.stringify(model)} does not discard valid effort`, () => {
     save(model);
     const request = resolveOptionalModel();
-    assert.deepEqual(request, { family: 'fable', version: '5.2' });
+    assert.deepEqual(request, { family: 'opus', version: '5.6' });
     assert.equal(resolveEffort(request), 'high');
   });
 }

@@ -1,6 +1,6 @@
 # claude-artifacts reference
 
-Version 0.26.0 registers `claude-artifacts` over stdio. It drives [Artifacts](https://claude.ai/artifacts)
+Version 0.26.1 registers `claude-artifacts` over stdio. It drives [Artifacts](https://claude.ai/artifacts)
 on your own account. Existing `design_*` names in older release notes remain callable aliases,
 but discovery lists only `artifact_*`, `design_system_sync` and `design_system_list`.
 `design_list` still defaults to Design, whereas `artifact_list` defaults to all types. Keep a single
@@ -94,6 +94,7 @@ The migration progressed in these releases:
 - **0.22.0:** design-system sync accepts `verifyOnly:true` / CLI `--verify-only` to compare
   published files without opening a chat, zipping, updating the local index or publishing.
   Standalone rejects this option.
+- **0.26.1:** every generation path defaults to **Opus 5.6 / extra** (was Fable 5.2 / extra).
 - **0.23.4:** call history records the requested `effort` next to `model` (null when the call named none), so the dashboard can show which effort a draft was generated with.
 - **0.23.3:** the `design_login` window starts without `--disable-blink-features=AutomationControlled`, and nothing attaches to it over CDP until the profile holds a claude.ai session cookie (read from the browser target, never from the sign-in page). Sign-in was refused in a login window that had the flag and an attached client.
 - **0.23.2:** design-system sync counts a reopened Design System chat that is not persisted yet (404 `chat_conversation_not_found` before the first prompt) as zero prompts instead of failing.
@@ -124,7 +125,7 @@ Typical skill-driven flow:
 
 Omit `account` on new artifacts creates/variants to auto-select a quota-safe account (main first). Subsequent
 project-id calls inherit the indexed account, while name-based calls need an explicit
-account for non-main accounts. Defaults are **Fable 5.2 / extra**. Generation consumes usage;
+account for non-main accounts. Defaults are **Opus 5.6 / extra**. Generation consumes usage;
 `artifact_edit` also runs a turn rather than a free file-write RPC, and sync consumes
 a turn unless its precheck skips (a corrective sync turn consumes more usage).
 
@@ -226,7 +227,7 @@ design/design-system list item.
 ### Login status, quota and selection (0.24.0)
 
 `artifact_accounts({account?, refresh?, model?})` reports `checkedAt`, the requested model
-(default `fable-5.2`), resolved `thresholds` (including `autoSelect`), `recommended` and
+(default `opus-5.6`), resolved `thresholds` (including `autoSelect`), `recommended` and
 `accounts`. Each account includes `chromeRunning`, `loginWindowOpen`, nullable `loggedIn`,
 `expiresAt`, `emailMasked` (`abc•••@domain`), `tier`, `session`, `publish`, `blocked`,
 `checkedAt`, `stale` and an optional `error`. `recommended` is the first registered account
@@ -522,8 +523,8 @@ frontmost tab. Generation still uses its composer page.
 - `artifact_create`, `artifact_iterate`, and `artifact_variants` accept an optional `model`.
   Use a family (`opus`, `sonnet`, `haiku`, or `fable`) to select that family's newest
   version from the live composer menu. Pin a version with forms such as
-  `fable-5.2`, `opus-5.5`, `opus-5`, `opus 5.0`, `claude-opus-5-5`, or
-  `anthropic/claude-opus-5-5`. Without `model` the server defaults to `fable-5.2`.
+  `opus-5.6`, `fable-5.2`, `opus-5`, `opus 5.0`, `claude-opus-5-6`, or
+  `anthropic/claude-opus-5-6`. Without `model` the server defaults to `opus-5.6`.
   New family versions become available automatically when
   they appear in the site menu. If a requested version is unavailable, the error lists
   the live menu options. For CLI `create` and `iterate`, pass the same value to `--model`.
@@ -678,7 +679,7 @@ just exit 0 / `ok:true`, to determine sync level. Standalone refuses the option 
   `project/README.md`, checks the index title, rejects leftover migration keys, and requires a
   non-empty `color.tokens` array when source colors exist. One mismatch triggers **at most one**
   corrective turn in the same session. A non-`done` turn or persistent mismatch is `ok: false`.
-- Defaults: **Fable 5.2 / extra / 900000 ms per turn**. Model and effort are explicitly applied
+- Defaults: **Opus 5.6 / extra / 900000 ms per turn**. Model and effort are explicitly applied
   before submission. This consumes account usage and can take minutes; a corrective turn also
   consumes usage. `costUsd`, when available, sums the sync turns' costs.
 - Results: `{ ok, dir, backend: "artifacts", systemName, artifactId, projectId: artifactId,

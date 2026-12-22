@@ -87,15 +87,22 @@ test('refresh with default usage still reports unknown quota and requests fresh 
   assert.equal(accounts[0].error, 'quota unknown');
   assert.deepEqual(d.calls.find(([name]) => name === 'usage')[1], { account: 'main' });
 });
-test('Given only main exceeds Fable quota, when listing accounts without a model, then sub is recommended', async () => {
+test('Given only main exceeds Fable quota, when listing accounts for Fable, then sub is recommended', async () => {
   const d = deps({ readAccountState: (account) => ({ session: { fableWeeklyPct: account === 'main' ? 96 : 20 } }) });
-  const out = await artifactsAccounts({}, d);
+  const out = await artifactsAccounts({ model: 'fable-5.2' }, d);
   assert.equal(out.recommended, 'sub');
-  assert.equal(out.serverVersion, '0.26.0');
+  assert.equal(out.serverVersion, '0.26.1');
   assert.deepEqual(out.accounts.map((item) => item.blockedScope), ['fable', 'none']);
   assert.equal(out.model, 'fable-5.2');
   assert.match(out.accounts[0].blocked[0], /Fable weekly/);
   assert.deepEqual(out.thresholds, { autoSelect: true, ...thresholds });
+});
+test('Given only main exceeds Fable quota, when listing accounts without a model, then the Opus default keeps main', async () => {
+  const d = deps({ readAccountState: (account) => ({ session: { fableWeeklyPct: account === 'main' ? 96 : 20 } }) });
+  const out = await artifactsAccounts({}, d);
+  assert.equal(out.model, 'opus-5.6');
+  assert.equal(out.recommended, 'main');
+  assert.deepEqual(out.accounts[0].blocked, []);
 });
 test('Given auto-select switched off, when listing accounts, then recommendation is main like design_create', async () => {
   const d = deps({ readSelectionConfig: () => ({ autoSelect: false, thresholds }),
